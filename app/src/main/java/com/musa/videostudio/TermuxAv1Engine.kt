@@ -83,7 +83,7 @@ object TermuxAv1Engine {
                     val prog = prepared.progressPath + "_$i"
                     append("if [ -f ${q(prog)} ]; then V=$(grep '^out_time_ms=' ${q(prog)} | tail -1 | cut -d= -f2); SUM=$(awk -v s=${'$'}SUM -v v=${'$'}{V:-0} 'BEGIN{print s+v}'); fi; ")
                 }
-                append("PCT=$(awk -v s=${'$'}SUM -v d=${'$'}DURMS 'BEGIN{if(d>0)printf \"%d\",s/d*100/n;else print 0}'); echo ${'$'}PCT > ${q(prepared.progressPath)}; ")
+                append("PCT=$(awk -v s=${'$'}SUM -v d=${'$'}DURMS 'BEGIN{if(d>0)printf \"%d\",s/d*100;else print 0}'); echo ${'$'}PCT > ${q(prepared.progressPath)}; ")
                 append("ALIVE=0; for PID in ${'$'}PIDS; do kill -0 ${'$'}PID 2>/dev/null && ALIVE=1; done; [ ${'$'}ALIVE -eq 0 ] && break; sleep 1; done; ")
                 append("RC=0; for PID in ${'$'}PIDS; do wait ${'$'}PID || RC=1; done; ")
                 val concat = prepared.outputPath.removeSuffix(".mp4") + "_concat.txt"
