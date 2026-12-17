@@ -106,13 +106,14 @@ object TermuxAv1Engine {
         context.startService(intent)
     }
 
-    fun progress(prepared: PreparedExport): Float {
+    fun progress(prepared: PreparedExport, durationMs: Long): Float {
         val f = File(prepared.progressPath)
         if (!f.exists()) return 0f
         val value = f.readText().trim().toFloatOrNull() ?: run {
             val text = f.readText()
             val micros = Regex("out_time_ms=(\\d+)").findAll(text).lastOrNull()?.groupValues?.get(1)?.toLongOrNull() ?: return 0f
-            return (micros / 1_000_000f).coerceIn(0f, 99f)
+            if (durationMs <= 0L) return 0f
+            return (micros.toFloat() / (durationMs * 1000f)).coerceIn(0f, 0.99f)
         }
         return value.coerceIn(0f, 99f) / 100f
     }
