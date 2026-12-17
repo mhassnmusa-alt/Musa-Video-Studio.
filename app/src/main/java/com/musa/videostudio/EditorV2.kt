@@ -74,16 +74,16 @@ fun MusaStudioV2App() {
     var customCrf by remember { mutableStateOf("36") }
     var exportProgress by remember { mutableFloatStateOf(0f) }
 
-    val player = remember { ExoPlayer.Builder(context).build() }
-    DisposableEffect(player) { onDispose { player.release() } }
+    val exoPlayer = remember { ExoPlayer.Builder(context).build() }
+    DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
 
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             videoUri = uri
-            player.setMediaItem(MediaItem.fromUri(uri))
-            player.prepare()
-            player.pause()
+            exoPlayer.setMediaItem(MediaItem.fromUri(uri))
+            exoPlayer.prepare()
+            exoPlayer.pause()
             status = "تم تحميل الفيديو. شغّله وحرّك المؤشر على الخط الزمني."
         }
     }
@@ -106,8 +106,8 @@ fun MusaStudioV2App() {
     LaunchedEffect(videoUri) {
         if (videoUri != null) {
             while (true) {
-                positionMs = player.currentPosition.coerceAtLeast(0L)
-                val d = player.duration
+                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val d = exoPlayer.duration
                 if (d > 0L) {
                     durationMs = d
                     if (trimEnd == 0L || trimEnd > d) trimEnd = d
@@ -195,11 +195,11 @@ fun MusaStudioV2App() {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx -> PlayerView(ctx).apply {
-                                player = this@MusaStudioV2App.run { this@MusaStudioV2App.hashCode(); player }
+                                player = exoPlayer
                                 useController = false
                                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             } },
-                            update = { it.player = player }
+                            update = { it.exoPlayer = exoPlayer }
                         )
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (!activeCue?.text.isNullOrBlank()) {
@@ -215,8 +215,8 @@ fun MusaStudioV2App() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(formatStudioTime(positionMs), color = Color.White, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = { player.seekTo(0); positionMs = 0 }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("البداية") }
-                        Button(onClick = { if (player.isPlaying) player.pause() else player.play() }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(if (player.isPlaying) "إيقاف" else "تشغيل") }
+                        OutlinedButton(onClick = { exoPlayer.seekTo(0); positionMs = 0 }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("البداية") }
+                        Button(onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(if (exoPlayer.isPlaying) "إيقاف" else "تشغيل") }
                     }
                     Text(formatStudioTime(durationMs), color = Color.White, fontSize = 12.sp)
                 }
@@ -229,7 +229,7 @@ fun MusaStudioV2App() {
                         }
                         Slider(
                             value = if (durationMs > 0) positionMs.toFloat().coerceIn(0f, durationMs.toFloat()) else 0f,
-                            onValueChange = { value -> positionMs = value.toLong(); player.seekTo(positionMs) },
+                            onValueChange = { value -> positionMs = value.toLong(); exoPlayer.seekTo(positionMs) },
                             valueRange = 0f..(durationMs.coerceAtLeast(1L).toFloat())
                         )
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
