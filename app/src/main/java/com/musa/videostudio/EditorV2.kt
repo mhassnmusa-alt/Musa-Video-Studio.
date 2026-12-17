@@ -28,11 +28,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import java.io.File
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private data class StudioCue(val startMs: Long, val endMs: Long, val text: String)
 private data class StudioPreset(val title: String, val height: Int?, val crf: Int?, val parallel: Int = 1)
@@ -76,8 +73,9 @@ fun MusaStudioV2App() {
     var customHeight by remember { mutableStateOf("1080") }
     var customCrf by remember { mutableStateOf("36") }
     var exportProgress by remember { mutableFloatStateOf(0f) }
-    var activeExport by remember { mutableStateOf<PreparedExport?>(null) }
     val exportScope = rememberCoroutineScope()
+    val ffmpegEngine = remember { FfmpegExportEngine(context) }
+    var exportBusy by remember { mutableStateOf(false) }
 
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
@@ -119,25 +117,6 @@ fun MusaStudioV2App() {
                 }
                 delay(200)
             }
-        }
-    }
-
-    LaunchedEffect(activeExport) {
-        val job = activeExport ?: return@LaunchedEffect
-        while (true) {
-            exportProgress = TermuxAv1Engine.progress(job, durationMs)
-            val result = TermuxAv1Engine.exitCode(job)
-            if (result != null) {
-                exportProgress = if (result == "0") 1f else exportProgress
-                status = when (result) {
-                    "0" -> "اكتمل تصدير AV1 بنجاح: ${job.outputPath}"
-                    "NO_SVT_AV1" -> "إصدار FFmpeg في Termux لا يحتوي libsvtav1. ثبّت نسخة تدعم SVT-AV1 ثم أعد المحاولة."
-                    else -> "فشل FFmpeg برمز $result. راجع سجل Movies/MusaVideoStudio/ffmpeg-log.txt"
-                }
-                activeExport = null
-                break
-            }
-            delay(1000)
         }
     }
 
@@ -352,7 +331,7 @@ fun MusaStudioV2App() {
                     Text("الترميز المطلوب: libsvtav1 • preset 6 • AAC 48k", fontSize = 10.sp, color = Color.LightGray)
                     Text("التقدم: ${(exportProgress * 100).toInt()}%", fontSize = 11.sp)
                     LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth())
-                    Text("يستخدم هذا الإصدار FFmpeg المثبت في Termux. فعّل السماح للتطبيقات الخارجية بتنفيذ الأوامر داخل Termux، وامنحه إذن الوصول للتخزين.", fontSize = 10.sp, color = Color(0xFFFFCC80))
+                    Text("يستخدم التطبيق مكتبة FFmpeg المضمّنة. لن يبدأ التصدير إلا إذا تأكد من وجود libsvtav1 فعلياً.", fontSize = 10.sp, color = Color(0xFFFFCC80))
                 }
             },
             confirmButton = {
@@ -363,22 +342,22 @@ fun MusaStudioV2App() {
                     if (height == null || height !in 144..4320 || crf == null || crf !in 0..63 || videoUri == null) {
                         status = "تحقق من اختيار الفيديو والدقة (144–4320) و CRF (0–63)."
                     } else {
-                        val profile = Av1ExportProfile(localPreset.title, height, crf, localPreset.parallel)
-                        status = "جارٍ تجهيز الفيديو وإرساله إلى FFmpeg في Termux..."
-                        exportScope.launch {
-                            try {
-                                val prepared = withContext(Dispatchers.IO) { TermuxAv1Engine.prepare(context, videoUri!!, profile) }
-                                TermuxAv1Engine.launch(context, prepared, profile)
-                                activeExport = prepared
-                                exportProgress = 0f
-                                status = "بدأ التصدير الفعلي. سيظهر الناتج في Movies/MusaVideoStudio."
-                            } catch (e: Exception) {
-                                status = "تعذر بدء التصدير: ${e.message}. تأكد من تثبيت Termux وتفعيل RUN_COMMAND."
-                            }
-                        }
+                        val profile = FfmpegExportEngine.Profile(localPreset.title, localPreset.height, localPreset.crf, localPreset.parallel)
+                        status = "يتم الآن فحص محرك AV1 وتجهيز التصدير..."
+                        exportBusy = true
+                        exportProgress = 0f
+                        ffmpegEngine.exportAv1(
+                            videoUri!!, profile, height, crf,
+                            progress = { value -> exportScope.launch { exportProgress = value } },
+                            complete = { result -> exportScope.launch {
+                                exportBusy = false
+                                exportProgress = if (result.success) 1f else exportProgress
+                                status = if (result.success) "${result.message}: ${result.output?.absolutePath}" else result.message
+                            } }
+                        )
                     }
                     showExport = false
-                }) { Text("فحص المحرك") }
+                }) { Text(if (exportBusy) "جارٍ التصدير" else "بدء التصدير") }
             },
             dismissButton = { TextButton(onClick = { showExport = false }) { Text("إغلاق") } }
         )
