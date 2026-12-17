@@ -199,7 +199,7 @@ fun MusaStudioV2App() {
                                 useController = false
                                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             } },
-                            update = { it.exoPlayer = exoPlayer }
+                            update = { it.player = exoPlayer }
                         )
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (!activeCue?.text.isNullOrBlank()) {
