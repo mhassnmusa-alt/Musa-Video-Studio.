@@ -1,19 +1,8 @@
 # Musa Video Studio
-**Developer & Product:** موسى حسن موسى سليمان
+**المطور والمنتج:** موسى حسن موسى سليمان
 
-Android video-editing application foundation built with Kotlin and Jetpack Compose.
+Clean rebuild branch: `fresh-rebuild`. Earlier experiments remain on `main`.
 
-## Build
-Open this repository in Android Studio (JDK 17), allow Gradle sync, then run the `:app` configuration.
+The new Android foundation contains Media3 preview, document-based media import, subtitle text import/editing, persistent font-file storage, a project list prototype, and a bundled FFmpegKit GPL runtime dependency. The AV1 export path uses the requested scale filter, libsvtav1, preset 6, CRF presets, AAC and 48k audio.
 
-## Current foundation
-- Arabic RTL Compose interface and project workspace
-- Android Storage Access Framework import pickers for video, subtitles, fonts, audio, and images
-- Editable subtitle text and SRT cue parsing
-- Per-project settings and duplicate-project action
-- Export preset definitions matching the requested AV1 parameters
-
-## Important implementation note
-The requested `libsvtav1` encoder is not part of Android's standard media stack. A compatible FFmpeg build containing **libsvtav1** must be bundled for the exact AV1 commands to execute on-device. The app must verify encoder availability before starting export; it must never silently substitute another codec. Parallel segment encoding also requires a segment/mux pipeline and validation for audio, timestamps, and keyframes.
-
-This repository is the first buildable application foundation, not a claim that every advanced editing/export feature is already complete.
+**Honest status:** FFmpegKit 6.0-2 is an archived upstream distribution and its prebuilt binaries may not contain `libsvtav1`. The app checks the encoder list and blocks AV1 export if it is absent. A custom Android FFmpeg build with SVT-AV1 for supported ABIs is needed to guarantee the requested codec. Parallel split/encode/concat is intentionally not faked: it needs keyframe-safe segment boundaries and audio timestamp handling. Timeline trim/split/delete, subtitle burn-in and styling, logo alpha matting, effects, durable project serialization, and accurate percentage/ETA remain future implementation stages.
