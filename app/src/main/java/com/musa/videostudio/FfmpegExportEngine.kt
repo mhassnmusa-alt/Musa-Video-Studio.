@@ -3,16 +3,13 @@ package com.musa.videostudio
 import android.content.Context
 import android.net.Uri
 import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
 import com.arthenica.ffmpegkit.Statistics
 import java.io.File
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Executes real FFmpeg jobs. It refuses AV1 export unless the requested
- * libsvtav1 encoder is present in this exact FFmpeg build.
- */
+/** Real FFmpeg runner. It refuses AV1 export unless libsvtav1 is present. */
 class FfmpegExportEngine(private val context: Context) {
     data class Profile(val label: String, val height: Int?, val crf: Int?, val parallelParts: Int = 1)
     data class Result(val success: Boolean, val output: File?, val message: String)
@@ -20,11 +17,12 @@ class FfmpegExportEngine(private val context: Context) {
     private val running = AtomicBoolean(false)
 
     fun inspectEncoders(callback: (Boolean, String) -> Unit) {
-        FFmpegKit.executeAsync("-hide_banner -encoders") { session ->
-            val output = session.output.orEmpty()
-            val hasSvt = output.contains("libsvtav1", ignoreCase = true)
-            callback(hasSvt, if (hasSvt) "libsvtav1 متوفر" else "هذه الحزمة لا تحتوي libsvtav1؛ لن يتم تشغيل تصدير بديل.")
-        }
+        Thread {
+            val session = FFmpegKit.execute("-hide_banner -encoders")
+            val found = ReturnCode.isSuccess(session.returnCode) &&
+                session.output.orEmpty().contains("libsvtav1", ignoreCase = true)
+            callback(found, if (found) "libsvtav1 متوفر" else "لا تتضمن المكتبة libsvtav1؛ لم يتم تشغيل تصدير بديل.")
+        }.start()
     }
 
     fun exportAv1(
@@ -39,46 +37,63 @@ class FfmpegExportEngine(private val context: Context) {
             complete(Result(false, null, "هناك عملية تصدير قيد التنفيذ."))
             return
         }
-        val input = File(context.cacheDir, "musa_input_${System.nanoTime()}.mp4")
-        val output = File(context.getExternalFilesDir(null), "MusaStudio_${System.currentTimeMillis()}.mp4")
         Thread {
+            val input = File(context.cacheDir, "musa_input_${System.nanoTime()}.mp4")
+            val output = File(context.getExternalFilesDir(null), "MusaStudio_${System.currentTimeMillis()}.mp4")
             try {
                 context.contentResolver.openInputStream(source)?.use { src ->
                     input.outputStream().use { dst -> src.copyTo(dst) }
                 } ?: throw IllegalStateException("تعذر فتح ملف الفيديو.")
-                FFmpegKit.executeAsync("-hide_banner -encoders") { probe ->
-                    val encoders = probe.output.orEmpty()
-                    if (!ReturnCode.isSuccess(probe.returnCode) || !encoders.contains("libsvtav1")) {
-                        input.delete()
-                        running.set(false)
-                        complete(Result(false, null, "مشفّر libsvtav1 غير موجود في المكتبة المضمّنة. لم يبدأ التصدير ولم يُستخدم بديل."))
-                        return@executeAsync
-                    }
-                    val h = profile.height ?: customHeight
-                    val crf = profile.crf ?: customCrf
-                    if (h !in 144..4320 || crf !in 0..63) {
-                        input.delete()
-                        running.set(false)
-                        complete(Result(false, null, "الدقة يجب أن تكون بين 144 و4320 وCRF بين 0 و63."))
-                        return@executeAsync
-                    }
-                    val command = "-y -i ${quote(input.absolutePath)} -vf scale=-2:$h:flags=lanczos -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 48k -progress pipe:1 ${quote(output.absolutePath)}"
-                    FFmpegKit.executeAsync(
-                        command,
-                        { session ->
-                            val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
-                            input.delete()
-                            running.set(false)
-                            complete(Result(ok, if (ok) output else null, if (ok) "اكتمل التصدير" else "فشل FFmpeg: ${session.failStackTrace ?: session.output.orEmpty().takeLast(1200)}"))
-                        },
-                        { },
-                        { stats: Statistics ->
-                            val durationMs = 0L
-                            val t = stats.time.toFloat()
-                            if (durationMs > 0) progress((t / durationMs).coerceIn(0f, 0.99f))
-                        }
-                    )
+
+                val encoderProbe = FFmpegKit.execute("-hide_banner -encoders")
+                val encoders = encoderProbe.output.orEmpty()
+                if (!ReturnCode.isSuccess(encoderProbe.returnCode) || !encoders.contains("libsvtav1")) {
+                    input.delete()
+                    running.set(false)
+                    complete(Result(false, null, "مشفّر libsvtav1 غير موجود في المكتبة المضمّنة. لم يبدأ التصدير ولم يُستخدم بديل."))
+                    return@Thread
                 }
+
+                val durationProbe = FFprobeKit.execute(
+                    "-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 ${quote(input.absolutePath)}"
+                )
+                val durationSeconds = durationProbe.output.orEmpty().trim().toDoubleOrNull() ?: 0.0
+                if (!ReturnCode.isSuccess(durationProbe.returnCode) || durationSeconds <= 0.0) {
+                    input.delete()
+                    running.set(false)
+                    complete(Result(false, null, "تعذرت قراءة مدة الفيديو؛ أُوقف التصدير."))
+                    return@Thread
+                }
+
+                val height = profile.height ?: customHeight
+                val crf = profile.crf ?: customCrf
+                if (height !in 144..4320 || crf !in 0..63) {
+                    input.delete()
+                    running.set(false)
+                    complete(Result(false, null, "الدقة يجب أن تكون بين 144 و4320 وCRF بين 0 و63."))
+                    return@Thread
+                }
+
+                val command = "-y -i ${quote(input.absolutePath)} -vf scale=-2:$height:flags=lanczos -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 48k ${quote(output.absolutePath)}"
+                FFmpegKit.executeAsync(
+                    command,
+                    { session ->
+                        val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
+                        input.delete()
+                        running.set(false)
+                        complete(
+                            Result(
+                                ok,
+                                if (ok) output else null,
+                                if (ok) "اكتمل التصدير" else "فشل FFmpeg: ${session.failStackTrace ?: session.output.orEmpty().takeLast(1200)}"
+                            )
+                        )
+                    },
+                    { },
+                    { stats: Statistics ->
+                        progress((stats.time.toFloat() / (durationSeconds * 1000f)).coerceIn(0f, 0.99f))
+                    }
+                )
             } catch (e: Exception) {
                 input.delete()
                 running.set(false)
@@ -92,5 +107,6 @@ class FfmpegExportEngine(private val context: Context) {
         running.set(false)
     }
 
-    private fun quote(path: String): String = "\"" + path.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    private fun quote(path: String): String =
+        "\"" + path.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
