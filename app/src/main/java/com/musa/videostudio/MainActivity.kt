@@ -73,6 +73,7 @@ private fun MusaStudioApp() {
     var cropHeight by remember { mutableStateOf("100") }
     var status by remember { mutableStateOf("جاهز لاستيراد ملفات المشروع") }
     var showExport by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
 
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -124,9 +125,11 @@ private fun MusaStudioApp() {
             Scaffold(containerColor = bg, topBar = {
                 TopAppBar(
                     title = { Column {
-                        Text("MUSA VIDEO STUDIO", fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                        Text("محرر الفيديو والترجمة", fontSize = 12.sp, color = Color.LightGray)
+                        Text(if (editing) projectName else "MUSA VIDEO STUDIO", fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                        Text(if (editing) "محرر الفيديو والترجمة" else "استوديو تحرير الفيديو", fontSize = 12.sp, color = Color.LightGray)
                     }},
+                    navigationIcon = { if (editing) TextButton(onClick = { editing = false }) { Text("رجوع") } },
+                    actions = { if (editing) TextButton(onClick = { showExport = true }) { Text("تصدير") } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = bg)
                 )
             }) { padding ->
