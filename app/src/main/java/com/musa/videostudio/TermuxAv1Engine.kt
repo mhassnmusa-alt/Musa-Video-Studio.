@@ -90,7 +90,7 @@ object TermuxAv1Engine {
                 append(": > ${q(concat)}; ")
                 for (i in 0 until n) {
                     val part = prepared.outputPath.removeSuffix(".mp4") + "_part$i.mp4"
-                    append("echo \"file '${'$'}{").append(q(part)).append("}'\" >> ${q(concat)}; ")
+                    append("printf \"file '%s'\\\\n\" ${q(part)} >> ${q(concat)}; ")
                 }
                 append("if [ ${'$'}RC -eq 0 ]; then ${q(ffmpeg)} -hide_banner -y -f concat -safe 0 -i ${q(concat)} -c copy ${q(prepared.outputPath)} >> ${q(prepared.logPath)} 2>&1 || RC=1; fi; ")
                 append("echo ${'$'}RC > ${q(prepared.exitPath)}")
