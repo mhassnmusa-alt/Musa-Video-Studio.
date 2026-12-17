@@ -12,6 +12,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.ui.PlayerView
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -67,7 +74,22 @@ private fun MusaStudioApp() {
     var status by remember { mutableStateOf("جاهز لاستيراد ملفات المشروع") }
     var showExport by remember { mutableStateOf(false) }
 
-    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { video = it }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            video = uri
+            status = "تم تحميل الفيديو. يمكنك تشغيله ومعاينته أثناء التحرير."
+        }
+    }
+    val player = remember(video) {
+        ExoPlayer.Builder(context).build().apply {
+            video?.let { setMediaItem(MediaItem.fromUri(it)); prepare() }
+            playWhenReady = false
+        }
+    }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    DisposableEffect(player) { onDispose { player.release() } }
+    LaunchedEffect(video) { durationMs = player.duration.coerceAtLeast(0L) }
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             subtitleName = uri.lastPathSegment ?: "ملف ترجمة"
@@ -143,6 +165,27 @@ private fun MusaStudioApp() {
                             Text("الخط: $fontName", fontSize = 11.sp, color = Color.LightGray)
                             Text("الصوت: $audioName", fontSize = 11.sp, color = Color.LightGray)
                             Text("الشعار: $logoName", fontSize = 11.sp, color = Color.LightGray)
+                        }
+                    }
+                    item {
+                        SectionCard("معاينة الفيديو أثناء التحرير", panel) {
+                            if (video == null) {
+                                Box(Modifier.fillMaxWidth().height(210.dp).background(Color.Black, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                                    Text("استورد فيديو لعرضه هنا", color = Color.LightGray)
+                                }
+                            } else {
+                                AndroidView(modifier = Modifier.fillMaxWidth().height(230.dp),
+                                    factory = { viewContext -> PlayerView(viewContext).apply { this.player = player; useController = true } },
+                                    update = { it.player = player })
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = { if (player.isPlaying) player.pause() else player.play() }) { Text(if (player.isPlaying) "إيقاف مؤقت" else "تشغيل") }
+                                    OutlinedButton(onClick = { player.seekTo(0) }) { Text("البداية") }
+                                    Text("${player.currentPosition / 1000} ث", color = Color.LightGray)
+                                }
+                                Slider(value = if (durationMs > 0) (player.currentPosition.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
+                                    onValueChange = { fraction -> if (durationMs > 0) player.seekTo((durationMs * fraction).toLong()) })
+                                Text("المعاينة تعمل على الفيديو الأصلي دون إنشاء نسخة إضافية.", fontSize = 11.sp, color = Color.LightGray)
+                            }
                         }
                     }
                     item {
