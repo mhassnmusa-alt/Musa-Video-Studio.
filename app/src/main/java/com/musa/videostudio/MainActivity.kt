@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusaStudioApp() {
+    val context = LocalContext.current
     val bg = Color(0xFF0B1020)
     val panel = Color(0xFF151D32)
     val accent = Color(0xFF8B9CFF)
@@ -69,7 +71,10 @@ private fun MusaStudioApp() {
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             subtitleName = uri.lastPathSegment ?: "ملف ترجمة"
-            status = "تم اختيار ملف الترجمة. افتح الملف من محرر النصوص بعد تفعيل قراءة المستند."
+            subtitleText = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            }.getOrElse { status = "تعذرت قراءة الملف: ${it.message}"; "" }
+            status = "تم استيراد نص الترجمة ويمكنك تعديله في محرر النصوص."
         }
     }
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
