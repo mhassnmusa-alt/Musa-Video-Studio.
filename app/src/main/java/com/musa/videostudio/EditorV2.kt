@@ -1,0 +1,387 @@
+package com.musa.videostudio
+
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.view.ViewGroup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import java.io.File
+import kotlinx.coroutines.delay
+
+private data class StudioCue(val startMs: Long, val endMs: Long, val text: String)
+private data class StudioPreset(val title: String, val height: Int?, val crf: Int?, val parallel: Int = 1)
+
+private val studioPresets = listOf(
+    StudioPreset("تصدير مضغوط 1080p للدونغهوا", 1080, 36),
+    StudioPreset("تصدير مضغوط 720p للدونغهوا", 720, 38),
+    StudioPreset("تصدير مضغوط 1080p للإنمي", 1080, 38),
+    StudioPreset("تصدير مضغوط 720p للإنمي", 720, 40),
+    StudioPreset("تصدير مضغوط مخصص", null, null),
+    StudioPreset("تصدير بضغط متوازي ثنائي", null, null, 2),
+    StudioPreset("ضغط متوازي ثلاثي", null, null, 3)
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MusaStudioV2App() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("musa_studio_v2", 0) }
+    var projectNames by remember { mutableStateOf(prefs.getStringSet("projects", setOf("مشروعي الأول"))!!.toList()) }
+    var projectName by remember { mutableStateOf("مشروعي الأول") }
+    var inEditor by remember { mutableStateOf(false) }
+    var videoUri by remember { mutableStateOf<Uri?>(null) }
+    var subtitleUri by remember { mutableStateOf<Uri?>(null) }
+    var fontUri by remember { mutableStateOf<Uri?>(null) }
+    var logoUri by remember { mutableStateOf<Uri?>(null) }
+    var subtitleText by remember { mutableStateOf("") }
+    var subtitleSize by remember { mutableFloatStateOf(22f) }
+    var subtitleColor by remember { mutableStateOf("أبيض") }
+    var aspect by remember { mutableStateOf("أصلي") }
+    var tool by remember { mutableStateOf("قص") }
+    var status by remember { mutableStateOf("أنشئ مشروعاً ثم استورد فيديو للبدء") }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var trimStart by remember { mutableLongStateOf(0L) }
+    var trimEnd by remember { mutableLongStateOf(0L) }
+    var splitPoints by remember { mutableStateOf(listOf<Long>()) }
+    var showExport by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var selectedPreset by remember { mutableStateOf(studioPresets.first()) }
+    var customHeight by remember { mutableStateOf("1080") }
+    var customCrf by remember { mutableStateOf("36") }
+    var exportProgress by remember { mutableFloatStateOf(0f) }
+
+    val player = remember { ExoPlayer.Builder(context).build() }
+    DisposableEffect(player) { onDispose { player.release() } }
+
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            videoUri = uri
+            player.setMediaItem(MediaItem.fromUri(uri))
+            player.prepare()
+            player.pause()
+            status = "تم تحميل الفيديو. شغّله وحرّك المؤشر على الخط الزمني."
+        }
+    }
+    val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            subtitleUri = uri
+            subtitleText = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            }.getOrElse { status = "تعذرت قراءة ملف الترجمة: ${it.message}"; "" }
+            status = "استوردت الترجمة. عدّل النص ثم راجع ظهوره في المعاينة."
+        }
+    }
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { fontUri = uri; status = "تم اختيار ملف الخط. تفعيل ملف الخط داخل محرك الرسم ما زال يحتاج ربط محرك الخطوط." }
+    }
+    val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { logoUri = uri; status = "تم اختيار الشعار. ملفات PNG الشفافة تحتفظ بقنوات ألفا." }
+    }
+
+    LaunchedEffect(videoUri) {
+        if (videoUri != null) {
+            while (true) {
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+                val d = player.duration
+                if (d > 0L) {
+                    durationMs = d
+                    if (trimEnd == 0L || trimEnd > d) trimEnd = d
+                }
+                delay(200)
+            }
+        }
+    }
+
+    val cues = remember(subtitleText) { parseStudioSubtitles(subtitleText) }
+    val activeCue = cues.lastOrNull { positionMs in it.startMs..it.endMs }
+    val logoBitmap = remember(logoUri) {
+        logoUri?.let { uri -> runCatching {
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+        }.getOrNull() }
+    }
+
+    if (!inEditor) {
+        Scaffold(
+            containerColor = Color(0xFF080D19),
+            topBar = {
+                TopAppBar(
+                    title = { Column {
+                        Text("MUSA VIDEO STUDIO", fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
+                        Text("استوديو تحرير الفيديو", fontSize = 11.sp, color = Color.LightGray)
+                    } },
+                    actions = { TextButton(onClick = { showSettings = true }) { Text("⚙ الإعدادات") } },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF080D19))
+                )
+            }
+        ) { pad ->
+            LazyColumn(Modifier.fillMaxSize().padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("مشاريعك", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Text("المطور: موسى حسن موسى سليمان", color = Color.LightGray, fontSize = 12.sp)
+                            OutlinedTextField(projectName, { projectName = it }, label = { Text("اسم المشروع") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            Button(onClick = {
+                                if (projectName.isNotBlank()) {
+                                    projectNames = (projectNames + projectName).distinct()
+                                    prefs.edit().putStringSet("projects", projectNames.toSet()).apply()
+                                    inEditor = true
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("إنشاء / فتح المشروع") }
+                        }
+                    }
+                }
+                item { Text("قائمة المشاريع", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                items(projectNames) { name ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E)), onClick = { projectName = name; inEditor = true }) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(name)
+                            Text("فتح ←", color = Color(0xFF9AAEFF))
+                        }
+                    }
+                }
+                item { Text("الإصدار 0.2 • واجهة تحرير قيد التطوير", color = Color.Gray, fontSize = 11.sp) }
+            }
+        }
+    } else {
+        Scaffold(
+            containerColor = Color(0xFF080D19),
+            topBar = {
+                TopAppBar(
+                    title = { Column {
+                        Text(projectName, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("محرر الفيديو", fontSize = 11.sp, color = Color.LightGray)
+                    } },
+                    navigationIcon = { TextButton(onClick = { inEditor = false }) { Text("المشاريع") } },
+                    actions = { Button(onClick = { showExport = true }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("تصدير") } },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF080D19))
+                )
+            }
+        ) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                    if (videoUri == null) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("معاينة الفيديو", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("استورد فيديو لعرضه هنا", color = Color.Gray, fontSize = 12.sp)
+                            Button(onClick = { videoPicker.launch(arrayOf("video/*")) }) { Text("استيراد فيديو") }
+                        }
+                    } else {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx -> PlayerView(ctx).apply {
+                                player = this@MusaStudioV2App.run { this@MusaStudioV2App.hashCode(); player }
+                                useController = false
+                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                            } },
+                            update = { it.player = player }
+                        )
+                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (!activeCue?.text.isNullOrBlank()) {
+                                Surface(color = Color(0x99000000), shape = RoundedCornerShape(5.dp)) {
+                                    Text(activeCue!!.text, color = if (subtitleColor == "أصفر") Color.Yellow else Color.White, fontSize = subtitleSize.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                }
+                            }
+                            logoBitmap?.let { Image(bitmap = it, contentDescription = "الشعار", modifier = Modifier.size(54.dp).align(Alignment.End).padding(6.dp)) }
+                        }
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(formatStudioTime(positionMs), color = Color.White, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { player.seekTo(0); positionMs = 0 }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("البداية") }
+                        Button(onClick = { if (player.isPlaying) player.pause() else player.play() }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(if (player.isPlaying) "إيقاف" else "تشغيل") }
+                    }
+                    Text(formatStudioTime(durationMs), color = Color.White, fontSize = 12.sp)
+                }
+
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("الخط الزمني", fontWeight = FontWeight.Bold)
+                            Text("اسحب المؤشر للوصول لأي موضع", color = Color.LightGray, fontSize = 10.sp)
+                        }
+                        Slider(
+                            value = if (durationMs > 0) positionMs.toFloat().coerceIn(0f, durationMs.toFloat()) else 0f,
+                            onValueChange = { value -> positionMs = value.toLong(); player.seekTo(positionMs) },
+                            valueRange = 0f..(durationMs.coerceAtLeast(1L).toFloat())
+                        )
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            repeat(12) { i ->
+                                Box(Modifier.width(54.dp).height(34.dp).background(if (i % 2 == 0) Color(0xFF273653) else Color(0xFF1C2941), RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+                                    Text(if (durationMs > 0) formatStudioTime(durationMs * i / 12) else "—", fontSize = 9.sp, color = Color.LightGray)
+                                }
+                            }
+                        }
+                        if (splitPoints.isNotEmpty()) Text("علامات التقسيم: " + splitPoints.joinToString { formatStudioTime(it) }, fontSize = 10.sp, color = Color(0xFF9AAEFF))
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    listOf("قص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "انتقالات", "صوت").forEach { label ->
+                        FilterChip(selected = tool == label, onClick = { tool = label }, label = { Text(label) })
+                    }
+                }
+
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when (tool) {
+                            "قص" -> {
+                                Text("قص بداية ونهاية الفيديو", fontWeight = FontWeight.Bold)
+                                Text("البداية: ${formatStudioTime(trimStart)}", fontSize = 11.sp)
+                                Slider(value = trimStart.toFloat().coerceIn(0f, durationMs.coerceAtLeast(1).toFloat()), onValueChange = { trimStart = it.toLong().coerceAtMost(trimEnd.coerceAtLeast(0)) }, valueRange = 0f..durationMs.coerceAtLeast(1).toFloat())
+                                Text("النهاية: ${formatStudioTime(trimEnd)}", fontSize = 11.sp)
+                                Slider(value = trimEnd.toFloat().coerceIn(0f, durationMs.coerceAtLeast(1).toFloat()), onValueChange = { trimEnd = it.toLong().coerceAtLeast(trimStart) }, valueRange = 0f..durationMs.coerceAtLeast(1).toFloat())
+                            }
+                            "تقسيم" -> {
+                                Text("تقسيم عند موضع المؤشر الحالي", fontWeight = FontWeight.Bold)
+                                Button(onClick = {
+                                    if (positionMs > 0 && positionMs < durationMs) {
+                                        splitPoints = (splitPoints + positionMs).distinct().sorted()
+                                        status = "أضيفت علامة تقسيم عند ${formatStudioTime(positionMs)}"
+                                    }
+                                }) { Text("إضافة نقطة تقسيم هنا") }
+                                Text("هذه نقاط تقسيم للمشروع؛ إخراج المقاطع كملفات مستقلة يحتاج محرك التصدير.", color = Color.LightGray, fontSize = 10.sp)
+                            }
+                            "نسبة الشاشة" -> {
+                                Text("نسبة وأبعاد الإطار", fontWeight = FontWeight.Bold)
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("أصلي", "16:9", "9:16", "1:1", "4:3", "21:9").forEach { r -> FilterChip(selected = aspect == r, onClick = { aspect = r }, label = { Text(r) }) }
+                                }
+                            }
+                            "ترجمة" -> {
+                                Button(onClick = { subtitlePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد ملف ترجمة") }
+                                OutlinedTextField(subtitleText, { subtitleText = it }, modifier = Modifier.fillMaxWidth().height(110.dp), label = { Text("نص الترجمة (SRT / VTT / ASS كنص)") })
+                                Text("الحجم: ${subtitleSize.toInt()}", fontSize = 11.sp)
+                                Slider(value = subtitleSize, onValueChange = { subtitleSize = it }, valueRange = 12f..48f)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(selected = subtitleColor == "أبيض", onClick = { subtitleColor = "أبيض" }, label = { Text("أبيض") })
+                                    FilterChip(selected = subtitleColor == "أصفر", onClick = { subtitleColor = "أصفر" }, label = { Text("أصفر") })
+                                }
+                                Text("عدد المقاطع المقروءة: ${cues.size}", color = Color.LightGray, fontSize = 10.sp)
+                            }
+                            "الخطوط" -> {
+                                Button(onClick = { fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد ملف خط TTF / OTF") }
+                                Text(fontUri?.lastPathSegment ?: "لم يتم اختيار خط", color = Color.LightGray, fontSize = 11.sp)
+                                Text("تم تجهيز اختيار ملف الخط؛ ربط الخط بمحرك رسم الترجمة يحتاج مكتبة الخطوط في مرحلة المحرك.", fontSize = 10.sp, color = Color.LightGray)
+                            }
+                            "الشعار" -> {
+                                Button(onClick = { logoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد شعار / علامة مائية") }
+                                Text(logoUri?.lastPathSegment ?: "لم يتم اختيار شعار", color = Color.LightGray, fontSize = 11.sp)
+                                Text("استخدم PNG شفافاً للحفاظ على الحواف. إزالة الخلفية تلقائياً غير مفعّلة بعد لتجنب إتلاف تفاصيل الشعار.", fontSize = 10.sp, color = Color.LightGray)
+                            }
+                            "انتقالات" -> Text("مكتبة الانتقالات والمؤثرات ستُربط بمحرك التركيب. لا يتم تطبيق انتقال وهمي على الفيديو حالياً.", color = Color.LightGray)
+                            "صوت" -> Text("إضافة مسارات الصوت والتحكم بمستوياتها ضمن مرحلة محرّك التصدير.", color = Color.LightGray)
+                        }
+                    }
+                }
+                Text(status, color = Color.LightGray, fontSize = 10.sp, modifier = Modifier.padding(bottom = 6.dp))
+            }
+        }
+    }
+
+    if (showExport) {
+        var localPreset by remember { mutableStateOf(selectedPreset) }
+        AlertDialog(
+            onDismissRequest = { showExport = false },
+            title = { Text("تصدير AV1") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 440.dp)) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        items(studioPresets) { p ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = localPreset == p, onClick = { localPreset = p })
+                                Text(p.title, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    if (localPreset.height == null) {
+                        OutlinedTextField(customHeight, { customHeight = it.filter(Char::isDigit) }, label = { Text("الدقة الرأسية") }, singleLine = true)
+                        OutlinedTextField(customCrf, { customCrf = it.filter(Char::isDigit) }, label = { Text("CRF") }, singleLine = true)
+                    }
+                    Text("الترميز المطلوب: libsvtav1 • preset 6 • AAC 48k", fontSize = 10.sp, color = Color.LightGray)
+                    Text("التقدم: ${(exportProgress * 100).toInt()}%", fontSize = 11.sp)
+                    LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth())
+                    Text("لن يبدأ التصدير ما لم يتوفر داخل التطبيق محرك FFmpeg مبني مع libsvtav1. لن يتم استبدال AV1 بترميز آخر.", fontSize = 10.sp, color = Color(0xFFFFCC80))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    selectedPreset = localPreset
+                    val binary = File(context.filesDir, "ffmpeg/ffmpeg")
+                    status = if (!binary.exists()) {
+                        "تعذر بدء التصدير: محرك FFmpeg مع libsvtav1 غير مضمّن في هذا البناء. لم يتم إنشاء ملف ناقص أو استخدام ترميز بديل."
+                    } else {
+                        "عُثر على ملف FFmpeg؛ يلزم فحص دعم libsvtav1 قبل تنفيذ التصدير."
+                    }
+                    showExport = false
+                }) { Text("فحص المحرك") }
+            },
+            dismissButton = { TextButton(onClick = { showExport = false }) { Text("إغلاق") } }
+        )
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("إعدادات البرنامج") },
+            text = { Text("Musa Video Studio\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.2 — بناء تجريبي") },
+            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("تم") } }
+        )
+    }
+}
+
+private fun parseStudioSubtitles(raw: String): List<StudioCue> {
+    val blocks = raw.replace("\r", "").trim().split(Regex("\\n\\s*\\n"))
+    return blocks.mapNotNull { block ->
+        val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val timeLine = lines.firstOrNull { it.contains("-->") } ?: return@mapNotNull null
+        val parts = timeLine.split("-->")
+        if (parts.size != 2) return@mapNotNull null
+        val start = parseStudioTimestamp(parts[0].trim()) ?: return@mapNotNull null
+        val end = parseStudioTimestamp(parts[1].trim().split(" ")[0]) ?: return@mapNotNull null
+        val timeIndex = lines.indexOf(timeLine)
+        val text = lines.drop(timeIndex + 1).joinToString("\n").replace(Regex("<[^>]+>"), "")
+        if (text.isBlank()) null else StudioCue(start, end, text)
+    }.sortedBy { it.startMs }
+}
+
+private fun parseStudioTimestamp(value: String): Long? {
+    val clean = value.replace(',', '.')
+    val p = clean.split(":")
+    if (p.size != 3) return null
+    val sec = p[2].toDoubleOrNull() ?: return null
+    return ((p[0].toLongOrNull() ?: return null) * 3600_000L) +
+        ((p[1].toLongOrNull() ?: return null) * 60_000L) + (sec * 1000).toLong()
+}
+
+private fun formatStudioTime(ms: Long): String {
+    val total = (ms.coerceAtLeast(0) / 1000)
+    return "%02d:%02d".format(total / 60, total % 60)
+}
