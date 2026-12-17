@@ -31,5 +31,7 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    // Native FFmpeg runtime; encoder capabilities are verified at runtime before export.
+    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.7")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
