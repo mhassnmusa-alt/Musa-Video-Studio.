@@ -146,8 +146,11 @@ object FfmpegEngine {
         }
         val subtitleFilter = s.subtitleFile?.takeIf { it.isFile }?.let { file ->
             val fonts = s.fontsDirectory?.takeIf { it.isDirectory }?.let { ":fontsdir='" + escapeFilterPath(it.absolutePath) + "'" }.orEmpty()
-            val style = "FontName=" + s.subtitleFontName.replace(Regex("[^A-Za-z0-9 _-]"), "") +
-                ",FontSize=" + s.subtitleSize + ",PrimaryColour=&H00" + s.subtitleColor.uppercase() +
+            val rgb = s.subtitleColor.uppercase()
+            val assBgr = rgb.substring(4, 6) + rgb.substring(2, 4) + rgb.substring(0, 2)
+            val safeFontName = s.subtitleFontName.replace(Regex("[\\\\,{}]"), "")
+            val style = "FontName=" + safeFontName +
+                ",FontSize=" + s.subtitleSize + ",PrimaryColour=&H00" + assBgr +
                 ",Bold=" + (if (s.subtitleBold) 1 else 0) + ",Outline=2,Shadow=1,Alignment=2,MarginV=" + s.subtitleMarginV
             "subtitles=filename='" + escapeFilterPath(file.absolutePath) + "'" + fonts + ":force_style='" + style + "'"
         }
@@ -162,8 +165,13 @@ object FfmpegEngine {
         val graph = mutableListOf<String>()
         val videoLabels = mutableListOf<String>()
         val audioLabels = mutableListOf<String>()
-        graph += "[0:v]split=" + segments.size + videoLabelsForSplit(segments.size, "vin")
-        if (hasOriginalAudio) graph += "[0:a]asplit=" + segments.size + videoLabelsForSplit(segments.size, "ain")
+        if (segments.size == 1) {
+            graph += "[0:v]null[vin0]"
+            if (hasOriginalAudio) graph += "[0:a]anull[ain0]"
+        } else {
+            graph += "[0:v]split=" + segments.size + videoLabelsForSplit(segments.size, "vin")
+            if (hasOriginalAudio) graph += "[0:a]asplit=" + segments.size + videoLabelsForSplit(segments.size, "ain")
+        }
         segments.forEachIndexed { index, segment ->
             val filters = mutableListOf<String>()
             subtitleFilter?.let { filters += it }
@@ -208,8 +216,9 @@ object FfmpegEngine {
         }
         val baseVideo = if (needsFade) "faded" else "basev"
         if (hasLogo) {
-            graph += "[" + logoIndex + ":v]scale=iw*" + s.logoSizePercent + "/100:-1,format=rgba,colorchannelmixer=aa=" + s.logoOpacity + "[logo]"
-            graph += "[" + baseVideo + "][logo]overlay=x=(W-w)*" + s.logoXPercent + "/100:y=(H-h)*" + s.logoYPercent + "/100:shortest=1[vout]"
+            graph += "[" + logoIndex + ":v][" + baseVideo + "]scale2ref=w=main_w*" + s.logoSizePercent + "/100:h=-1[logo][baseforlogo]"
+            graph += "[logo]format=rgba,colorchannelmixer=aa=" + s.logoOpacity + "[logoalpha]"
+            graph += "[baseforlogo][logoalpha]overlay=x=(W-w)*" + s.logoXPercent + "/100:y=(H-h)*" + s.logoYPercent + "/100:shortest=1[vout]"
         } else graph += "[" + baseVideo + "]null[vout]"
         if (hasOriginalAudio) {
             if (transitionOn) {
@@ -283,7 +292,10 @@ object FfmpegEngine {
         }
         s.subtitleFile?.takeIf { it.isFile }?.let { file ->
             val fontDir = s.fontsDirectory?.takeIf { it.isDirectory }?.let { ":fontsdir='${escapeFilterPath(it.absolutePath)}'" }.orEmpty()
-            val style = "FontName=${s.subtitleFontName.replace(Regex("[^A-Za-z0-9 _-]"), "")},FontSize=${s.subtitleSize},PrimaryColour=&H00${s.subtitleColor.uppercase()},Bold=${if(s.subtitleBold)1 else 0},Outline=2,Shadow=1,Alignment=2,MarginV=${s.subtitleMarginV}"
+            val rgb = s.subtitleColor.uppercase()
+            val assBgr = rgb.substring(4, 6) + rgb.substring(2, 4) + rgb.substring(0, 2)
+            val safeFontName = s.subtitleFontName.replace(Regex("[\\\\,{}]"), "")
+            val style = "FontName=$safeFontName,FontSize=${s.subtitleSize},PrimaryColour=&H00$assBgr,Bold=${if(s.subtitleBold)1 else 0},Outline=2,Shadow=1,Alignment=2,MarginV=${s.subtitleMarginV}"
             filters += "subtitles=filename='${escapeFilterPath(file.absolutePath)}'$fontDir:force_style='$style'"
         }
 
@@ -311,10 +323,11 @@ object FfmpegEngine {
             if (hasLogo) {
                 graph += "[0:v]$baseChain[basev]"
                 val size = s.logoSizePercent.coerceIn(1,100)
-                graph += "[1:v]scale=iw*$size/100:-1,format=rgba,colorchannelmixer=aa=${s.logoOpacity.coerceIn(0f,1f)}[logo]"
+                graph += "[1:v][basev]scale2ref=w=main_w*$size/100:h=-1[logo][baseforlogo]"
+                graph += "[logo]format=rgba,colorchannelmixer=aa=${s.logoOpacity.coerceIn(0f,1f)}[logoalpha]"
                 val x = s.logoXPercent.coerceIn(0,100)
                 val y = s.logoYPercent.coerceIn(0,100)
-                graph += "[basev][logo]overlay=x=(W-w)*$x/100:y=(H-h)*$y/100:shortest=1[vout]"
+                graph += "[baseforlogo][logoalpha]overlay=x=(W-w)*$x/100:y=(H-h)*$y/100:shortest=1[vout]"
             } else {
                 graph += "[0:v]$baseChain[vout]"
             }
