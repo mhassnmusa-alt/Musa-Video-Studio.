@@ -29,7 +29,7 @@ class FfmpegExportEngine(private val context: Context) {
     fun exportAv1(source: Uri, profile: Profile, customHeight: Int, customCrf: Int,
                   trimStartMs: Long = 0L, trimEndMs: Long = 0L, aspect: String = "أصلي",
                   subtitleText: String = "", subtitleSize: Int = 22, subtitleColor: String = "أبيض",
-                  fontUri: Uri? = null, logoUri: Uri? = null, effect: String = "أصلي", speed: Float = 1f, transition: String = "بدون",
+                  fontUri: Uri? = null, logoUri: Uri? = null, effect: String = "أصلي", speed: Float = 1f, transition: String = "بدون", rotation: Int = 0,
                   progress: (Float) -> Unit, complete: (Result) -> Unit) {
         if (!running.compareAndSet(false, true)) {
             complete(Result(false, null, "هناك عملية تصدير قيد التنفيذ.")); return
@@ -55,7 +55,7 @@ class FfmpegExportEngine(private val context: Context) {
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
                 val hasEdits = trimStartMs > 0L || (trimEndMs > 0L && trimEndMs < duration * 1000.0 - 500.0) ||
-                    aspect != "أصلي" || effect != "أصلي" || speed != 1f || transition != "بدون" || subtitleText.isNotBlank() || fontUri != null || logoUri != null
+                    aspect != "أصلي" || effect != "أصلي" || speed != 1f || transition != "بدون" || rotation != 0 || subtitleText.isNotBlank() || fontUri != null || logoUri != null
                 if (profile.parallelParts <= 1 || hasEdits) {
                     subtitleFile = if (subtitleText.isNotBlank()) {
                         val normalized = subtitleText.trimStart().removePrefix("\uFEFF")
@@ -106,6 +106,12 @@ class FfmpegExportEngine(private val context: Context) {
                             ":force_style='FontSize=$subtitleSize,PrimaryColour=$color\\,Outline=1\\,Shadow=0'"
                     }
                     val clipDuration = (endSec - startSec) / speed.coerceIn(0.5f, 2f)
+                    val transformFilters = when (rotation) {
+                        90 -> listOf("transpose=clock")
+                        180 -> listOf("hflip", "vflip")
+                        270 -> listOf("transpose=cclock")
+                        else -> emptyList()
+                    }
                     val speedFilter = if (speed != 1f) "setpts=PTS/$speed" else null
                     val fadeStart = (clipDuration - 0.7).coerceAtLeast(0.0)
                     val transitionFilters = when (transition) {
@@ -114,7 +120,7 @@ class FfmpegExportEngine(private val context: Context) {
                         "تلاشي للداخل والخارج" -> listOf("fade=t=in:st=0:d=0.7", "fade=t=out:st=$fadeStart:d=0.7")
                         else -> emptyList()
                     }
-                    val filters = (listOfNotNull(aspectFilter, effectFilter, subtitleFilter, speedFilter) + transitionFilters).joinToString(",")
+                    val filters = (transformFilters + listOfNotNull(aspectFilter, effectFilter, subtitleFilter, speedFilter) + transitionFilters).joinToString(",")
                     val audioFilters = buildList {
                         if (speed != 1f) add("atempo=$speed")
                         if (transition == "تلاشي للداخل" || transition == "تلاشي للداخل والخارج") add("afade=t=in:st=0:d=0.7")
