@@ -119,7 +119,7 @@ object FfmpegEngine {
                 if (cancelRequested) process.destroyForcibly()
                 val timestampUs = when {
                     line.startsWith("out_time_us=") -> line.substringAfter('=').toLongOrNull()
-                    line.startsWith("out_time_ms=") -> line.substringAfter('=').toLongOrNull()?.times(1000L)
+                    line.startsWith("out_time_ms=") -> line.substringAfter('=').toLongOrNull()
                     else -> null
                 }
                 if (timestampUs != null && durationMs > 0L) {
