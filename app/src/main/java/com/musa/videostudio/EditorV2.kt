@@ -62,6 +62,7 @@ fun AllVideoStudioApp() {
     var subtitleSize by remember { mutableFloatStateOf(22f) }
     var subtitleColor by remember { mutableStateOf("أبيض") }
     var aspect by remember { mutableStateOf("أصلي") }
+    var effect by remember { mutableStateOf("أصلي") }
     var tool by remember { mutableStateOf("قص") }
     var status by remember { mutableStateOf("أنشئ مشروعاً ثم استورد فيديو للبدء") }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -290,7 +291,7 @@ fun AllVideoStudioApp() {
                 }
 
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("قص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "انتقالات", "صوت").forEach { label ->
+                    listOf("قص", "تقسيم", "نسبة الشاشة", "مؤثرات", "ترجمة", "الخطوط", "الشعار", "انتقالات", "صوت").forEach { label ->
                         FilterChip(selected = tool == label, onClick = { tool = label }, label = { Text(label) })
                     }
                 }
@@ -332,6 +333,18 @@ fun AllVideoStudioApp() {
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf("أصلي", "16:9", "9:16", "1:1", "4:3", "21:9").forEach { r -> FilterChip(selected = aspect == r, onClick = { aspect = r }, label = { Text(r) }) }
                                 }
+                            }
+                            "مؤثرات" -> {
+                                Text("مؤثرات الصورة وتدرج الألوان", fontWeight = FontWeight.Bold)
+                                val effects = listOf("أصلي", "رمادي", "سيبيا", "ألوان زاهية", "سينمائي", "ضبابي", "حدة")
+                                effects.chunked(3).forEach { group ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        group.forEach { name ->
+                                            FilterChip(selected = effect == name, onClick = { effect = name }, label = { Text(name) })
+                                        }
+                                    }
+                                }
+                                Text("تُطبّق المؤثرات فعلياً عبر FFmpeg عند التصدير. معاينة التأثير المباشرة قيد الربط.", color = Color.LightGray, fontSize = 10.sp)
                             }
                             "ترجمة" -> {
                                 Button(onClick = { subtitlePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد ملف ترجمة") }
@@ -405,7 +418,7 @@ fun AllVideoStudioApp() {
                             videoUri!!, profile, height, crf,
                             trimStartMs = trimStart, trimEndMs = trimEnd, aspect = aspect,
                             subtitleText = subtitleText, subtitleSize = subtitleSize.toInt(), subtitleColor = subtitleColor,
-                            fontUri = fontUri, logoUri = logoUri,
+                            fontUri = fontUri, logoUri = logoUri, effect = effect,
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
                                 exportBusy = false
