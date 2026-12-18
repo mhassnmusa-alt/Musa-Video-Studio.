@@ -94,6 +94,8 @@ fun AllVideoStudioApp() {
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
 
     LaunchedEffect(project.id) {
+        val savedAudio = project.tracks.firstOrNull { it.kind == TrackKind.AUDIO }?.clips?.lastOrNull()
+        if (savedAudio != null) musicUri = runCatching { Uri.parse(savedAudio.sourceUri) }.getOrNull()
         val savedClip = project.tracks.firstOrNull { it.kind == TrackKind.VIDEO }?.clips?.lastOrNull()
         if (savedClip != null) {
             val savedUri = runCatching { Uri.parse(savedClip.sourceUri) }.getOrNull()
