@@ -29,7 +29,7 @@ class FfmpegExportEngine(private val context: Context) {
     fun exportAv1(source: Uri, profile: Profile, customHeight: Int, customCrf: Int,
                   trimStartMs: Long = 0L, trimEndMs: Long = 0L, aspect: String = "أصلي",
                   subtitleText: String = "", subtitleSize: Int = 22, subtitleColor: String = "أبيض",
-                  fontUri: Uri? = null, logoUri: Uri? = null, effect: String = "أصلي", speed: Float = 1f, transition: String = "بدون", rotation: Int = 0, flipHorizontal: Boolean = false, flipVertical: Boolean = false, volume: Float = 1f,
+                  fontUri: Uri? = null, logoUri: Uri? = null, effect: String = "أصلي", speed: Float = 1f, transition: String = "بدون", rotation: Int = 0, flipHorizontal: Boolean = false, flipVertical: Boolean = false, volume: Float = 1f, logoKeyColor: String = "بدون", logoKeyStrength: Float = 0.18f,
                   progress: (Float) -> Unit, complete: (Result) -> Unit) {
         if (!running.compareAndSet(false, true)) {
             complete(Result(false, null, "هناك عملية تصدير قيد التنفيذ.")); return
@@ -131,9 +131,17 @@ class FfmpegExportEngine(private val context: Context) {
                         if (transition == "تلاشي للخارج" || transition == "تلاشي للداخل والخارج") add("afade=t=out:st=$fadeStart:d=0.7")
                     }.joinToString(",")
                     val audioFilterArg = if (audioFilters.isNotBlank()) "-af $audioFilters " else ""
+                    val logoKeyFilter = when (logoKeyColor) {
+                        "أبيض" -> "colorkey=0xFFFFFF"
+                        "أسود" -> "colorkey=0x000000"
+                        "أخضر" -> "chromakey=0x00FF00"
+                        else -> null
+                    }
+                    val logoSimilarity = logoKeyStrength.coerceIn(0.02f, 0.5f)
+                    val logoProcessing = "scale=iw*0.18:-1" + (logoKeyFilter?.let { ",$it:$logoSimilarity:0.08" } ?: "")
                     val cmd = if (logoFile != null) {
                         "-y -ss $startSec -i ${quote(input.path)} -i ${quote(logoFile.path)} -t $clipDuration " +
-                            "-filter_complex \"[0:v]$filters[base];[1:v]scale=iw*0.18:-1[mark];[base][mark]overlay=W-w-24:H-h-24[v]\" " +
+                            "-filter_complex \"[0:v]$filters[base];[1:v]$logoProcessing[mark];[base][mark]overlay=W-w-24:H-h-24:format=auto[v]\" " +
                             "-map \"[v]\" -map 0:a? -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
                     } else {
                         "-y -ss $startSec -i ${quote(input.path)} -t $clipDuration -vf \"$filters\" -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
