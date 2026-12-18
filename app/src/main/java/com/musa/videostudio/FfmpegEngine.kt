@@ -154,7 +154,7 @@ object FfmpegEngine {
             val fonts = s.fontsDirectory?.takeIf { it.isDirectory }?.let { ":fontsdir='" + escapeFilterPath(it.absolutePath) + "'" }.orEmpty()
             val rgb = s.subtitleColor.uppercase()
             val assBgr = rgb.substring(4, 6) + rgb.substring(2, 4) + rgb.substring(0, 2)
-            val safeFontName = s.subtitleFontName.replace(Regex("[\\\\,{}]"), "")
+            val safeFontName = s.subtitleFontName.replace(Regex("[^\\\\p{L}\\\\p{N} _-]"), "")
             val style = "FontName=" + safeFontName +
                 ",FontSize=" + s.subtitleSize + ",PrimaryColour=&H00" + assBgr +
                 ",Bold=" + (if (s.subtitleBold) 1 else 0) + ",Outline=2,Shadow=1,Alignment=2,MarginV=" + s.subtitleMarginV
@@ -302,7 +302,7 @@ object FfmpegEngine {
             val fontDir = s.fontsDirectory?.takeIf { it.isDirectory }?.let { ":fontsdir='${escapeFilterPath(it.absolutePath)}'" }.orEmpty()
             val rgb = s.subtitleColor.uppercase()
             val assBgr = rgb.substring(4, 6) + rgb.substring(2, 4) + rgb.substring(0, 2)
-            val safeFontName = s.subtitleFontName.replace(Regex("[\\\\,{}]"), "")
+            val safeFontName = s.subtitleFontName.replace(Regex("[^\\\\p{L}\\\\p{N} _-]"), "")
             val style = "FontName=$safeFontName,FontSize=${s.subtitleSize},PrimaryColour=&H00$assBgr,Bold=${if(s.subtitleBold)1 else 0},Outline=2,Shadow=1,Alignment=2,MarginV=${s.subtitleMarginV}"
             filters += "subtitles=filename='${escapeFilterPath(file.absolutePath)}'$fontDir:force_style='$style'"
         }
