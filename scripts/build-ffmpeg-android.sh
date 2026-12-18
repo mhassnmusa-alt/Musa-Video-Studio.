@@ -41,6 +41,13 @@ cmake -S "$WORK/freetype" -B "$WORK/freetype-build" -G Ninja \
 cmake --build "$WORK/freetype-build" --parallel 2
 cmake --install "$WORK/freetype-build"
 
+export CC="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang"
+export CXX="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang++"
+export AR="$TOOLCHAIN/bin/llvm-ar"
+export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
+export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
+
 git clone --depth 1 --branch v1.0.16 https://github.com/fribidi/fribidi.git "$WORK/fribidi"
 cd "$WORK/fribidi"
 autoreconf -fi
@@ -103,6 +110,7 @@ cd "$WORK/FFmpeg"
 
 grep -q '^#define CONFIG_LIBSVTAV1_ENCODER 1' config_components.h
 grep -q '^#define CONFIG_ASS_FILTER 1' config_components.h
+grep -q '^#define CONFIG_SUBTITLES_FILTER 1' config_components.h
 make -j2
 make install
 
