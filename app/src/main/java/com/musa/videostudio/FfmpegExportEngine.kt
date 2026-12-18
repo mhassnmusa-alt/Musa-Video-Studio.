@@ -29,7 +29,7 @@ class FfmpegExportEngine(private val context: Context) {
     fun exportAv1(source: Uri, profile: Profile, customHeight: Int, customCrf: Int,
                   trimStartMs: Long = 0L, trimEndMs: Long = 0L, aspect: String = "أصلي",
                   subtitleText: String = "", subtitleSize: Int = 22, subtitleColor: String = "أبيض",
-                  fontUri: Uri? = null, logoUri: Uri? = null, effect: String = "أصلي", speed: Float = 1f, transition: String = "بدون", rotation: Int = 0, flipHorizontal: Boolean = false, flipVertical: Boolean = false, volume: Float = 1f, logoKeyColor: String = "بدون", logoKeyStrength: Float = 0.18f,
+                  fontUri: Uri? = null, logoUri: Uri? = null, effect: String = "أصلي", speed: Float = 1f, transition: String = "بدون", rotation: Int = 0, flipHorizontal: Boolean = false, flipVertical: Boolean = false, volume: Float = 1f, logoKeyColor: String = "بدون", logoKeyStrength: Float = 0.18f, musicUri: Uri? = null, musicVolume: Float = 0.65f,
                   progress: (Float) -> Unit, complete: (Result) -> Unit) {
         if (!running.compareAndSet(false, true)) {
             complete(Result(false, null, "هناك عملية تصدير قيد التنفيذ.")); return
@@ -41,6 +41,7 @@ class FfmpegExportEngine(private val context: Context) {
             var subtitleFile: File? = null
             var logoFile: File? = null
             var fontFile: File? = null
+            var musicFile: File? = null
             try {
                 context.contentResolver.openInputStream(source)?.use { src -> input.outputStream().use { dst -> src.copyTo(dst) } }
                     ?: throw IllegalStateException("تعذر فتح الفيديو.")
@@ -57,7 +58,7 @@ class FfmpegExportEngine(private val context: Context) {
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
                 val hasEdits = trimStartMs > 0L || (trimEndMs > 0L && trimEndMs < duration * 1000.0 - 500.0) ||
-                    aspect != "أصلي" || effect != "أصلي" || speed != 1f || transition != "بدون" || rotation != 0 || flipHorizontal || flipVertical || volume != 1f || subtitleText.isNotBlank() || fontUri != null || logoUri != null
+                    aspect != "أصلي" || effect != "أصلي" || speed != 1f || transition != "بدون" || rotation != 0 || flipHorizontal || flipVertical || volume != 1f || subtitleText.isNotBlank() || fontUri != null || logoUri != null || musicUri != null
                 if (profile.parallelParts <= 1 || hasEdits) {
                     subtitleFile = if (subtitleText.isNotBlank()) {
                         val normalized = subtitleText.trimStart().removePrefix("\uFEFF")
@@ -75,6 +76,10 @@ class FfmpegExportEngine(private val context: Context) {
                     } }
                     fontFile = fontUri?.let { uri -> File(context.cacheDir, "allvideo_font_${System.nanoTime()}" + (uri.lastPathSegment?.substringAfterLast('.', "")?.let { if (it.isNotBlank()) ".$it" else ".ttf" } ?: ".ttf")).also { target ->
                         context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
+                    } }
+                    musicFile = musicUri?.let { uri -> File(context.cacheDir, "allvideo_music_${System.nanoTime()}.audio").also { target ->
+                        context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
+                            ?: throw IllegalStateException("تعذرت قراءة ملف الموسيقى.")
                     } }
                     val startSec = trimStartMs.coerceAtLeast(0L) / 1000.0
                     val endSec = if (trimEndMs > trimStartMs) trimEndMs / 1000.0 else duration
@@ -143,18 +148,38 @@ class FfmpegExportEngine(private val context: Context) {
                     }
                     val logoSimilarity = logoKeyStrength.coerceIn(0.02f, 0.5f)
                     val logoProcessing = "scale=iw*0.18:-1" + (logoKeyFilter?.let { ",$it:$logoSimilarity:0.08" } ?: "")
-                    val cmd = if (logoFile != null) {
-                        "-y -ss $startSec -i ${quote(input.path)} -i ${quote(logoFile.path)} -t $clipDuration " +
-                            "-filter_complex \"[0:v]${preSpeedFilters.joinToString(",")}[base];[1:v]$logoProcessing[mark];[base][mark]overlay=W-w-24:H-h-24:format=auto[composite];[composite]$postOverlayFilters[v]\" " +
-                            "-map \"[v]\" -map 0:a? $audioFilterArg-c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
+                    val sourceHasAudio = FFprobeKit.execute("-v error -select_streams a:0 -show_entries stream=index -of csv=p=0 ${quote(input.path)}").output.orEmpty().isNotBlank()
+                    val musicIndex = if (logoFile != null) 2 else 1
+                    val musicInput = musicFile?.let { "-stream_loop -1 -i ${quote(it.path)} " } ?: ""
+                    val videoGraph = if (logoFile != null) {
+                        "[0:v]${preSpeedFilters.joinToString(",")}[base];[1:v]$logoProcessing[mark];[base][mark]overlay=W-w-24:H-h-24:format=auto[composite];[composite]$postOverlayFilters[v]"
                     } else {
-                        "-y -ss $startSec -i ${quote(input.path)} -t $clipDuration -vf \"$filters\" $audioFilterArg-c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
+                        "[0:v]$filters[v]"
+                    }
+                    val audioGraph = if (musicFile != null) {
+                        val musicChain = "volume=${musicVolume.coerceIn(0f, 2f)},aresample=48000,atrim=duration=$clipDuration,asetpts=PTS-STARTPTS"
+                        if (sourceHasAudio) {
+                            val sourceChain = audioFilters.ifBlank { "anull" }
+                            "[0:a]$sourceChain[original];[$musicIndex:a]$musicChain[music];[original][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]"
+                        } else {
+                            "[$musicIndex:a]$musicChain[a]"
+                        }
+                    } else null
+                    val inputArgs = "-y -ss $startSec -i ${quote(input.path)} " +
+                        (logoFile?.let { "-i ${quote(it.path)} " } ?: "") + musicInput + "-t $clipDuration "
+                    val cmd = if (musicFile != null) {
+                        val graph = listOf(videoGraph, audioGraph).filterNotNull().joinToString(";")
+                        "$inputArgs-filter_complex \"$graph\" -map \"[v]\" -map \"[a]\" -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
+                    } else if (logoFile != null) {
+                        "$inputArgs-filter_complex \"$videoGraph\" -map \"[v]\" -map 0:a? $audioFilterArg-c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
+                    } else {
+                        "$inputArgs-vf \"$filters\" $audioFilterArg-c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
                     }
                     // When edits are active, render them in one FFmpeg pass; parallel mode is reserved for untouched source encoding.
                     FFmpegKit.executeAsync(cmd, { session ->
                         val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
                         if (ok) publishToMovies(output)
-                        input.delete(); subtitleFile?.delete(); logoFile?.delete(); fontFile?.delete(); running.set(false)
+                        input.delete(); subtitleFile?.delete(); logoFile?.delete(); fontFile?.delete(); musicFile?.delete(); running.set(false)
                         complete(Result(ok, if (ok) output else null, if (ok) "اكتمل تصدير AV1" else "فشل FFmpeg: ${session.failStackTrace ?: session.output.orEmpty().takeLast(1200)}"))
                     }, { }, { stats: Statistics ->
                         progress((stats.time.toFloat() / ((endSec - startSec).toFloat() * 1000f)).coerceIn(0f, 0.99f))
@@ -163,7 +188,7 @@ class FfmpegExportEngine(private val context: Context) {
                     runParallel(input, output, height, crf, duration, profile.parallelParts, progress, complete)
                 }
             } catch (e: Exception) {
-                input.delete(); output.delete(); subtitleFile?.delete(); logoFile?.delete(); fontFile?.delete()
+                input.delete(); output.delete(); subtitleFile?.delete(); logoFile?.delete(); fontFile?.delete(); musicFile?.delete()
                 running.set(false)
                 complete(Result(false, null, e.message ?: "حدث خطأ أثناء التصدير."))
             }
