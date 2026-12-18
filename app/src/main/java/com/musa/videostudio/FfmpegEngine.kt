@@ -97,8 +97,11 @@ object FfmpegEngine {
                     val args: List<String>
                     if (timeline.isNotEmpty()) {
                         require(timeline.all { it.startMs >= 0L && it.endMs > it.startMs && it.endMs <= durationMs }) { "مقطع زمني خارج مدة الفيديو." }
-                        renderDuration = timeline.sumOf { it.endMs - it.startMs }
-                        require(renderDuration > 0L) { "المخطط الزمني فارغ." }
+                        val rawDuration = timeline.sumOf { it.endMs - it.startMs }
+                        val transitionCount = if (settings.transitionType != TransitionType.NONE && timeline.size > 1) timeline.size - 1 else 0
+                        if (transitionCount > 0) require(timeline.all { it.endMs - it.startMs > settings.transitionDurationMs }) { "مدة الانتقال يجب أن تكون أقصر من كل مقطع." }
+                        renderDuration = rawDuration - transitionCount * settings.transitionDurationMs
+                        require(renderDuration > 0L) { "المخطط الزمني فارغ أو مدة الانتقال طويلة." }
                         args = buildTimelineArgs(exe, input, output, height, crf, settings, timeline, renderDuration)
                     } else {
                         val start = settings.trimStartMs.coerceAtLeast(0L)
