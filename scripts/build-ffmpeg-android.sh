@@ -67,15 +67,12 @@ cmake --build "$WORK/harfbuzz-build" --parallel 2
 cmake --install "$WORK/harfbuzz-build"
 
 git clone --depth 1 --branch 0.17.3 https://github.com/libass/libass.git "$WORK/libass"
-cmake -S "$WORK/libass" -B "$WORK/libass-build" -G Ninja \
-  -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-  -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
-  -DCMAKE_PREFIX_PATH="$PREFIX" -DBUILD_SHARED_LIBS=OFF \
-  -DFONTCONFIG=OFF -DFREETYPE=ON -DFRIBIDI=ON -DHARFBUZZ=ON \
-  -DREQUIRE_HARFBUZZ=ON -DREQUIRE_FRIBIDI=ON -DENABLE_TESTS=OFF
-cmake --build "$WORK/libass-build" --parallel 2
-cmake --install "$WORK/libass-build"
+cd "$WORK/libass"
+autoreconf -fi
+./configure --host=aarch64-linux-android --prefix="$PREFIX" \
+  --disable-shared --enable-static --disable-fontconfig --enable-harfbuzz
+make -j2
+make install
 
 # Cross-compile FFmpeg and link SVT-AV1 plus libass into its binary.
 git clone --depth 1 --branch n8.1 https://github.com/FFmpeg/FFmpeg.git "$WORK/FFmpeg"
