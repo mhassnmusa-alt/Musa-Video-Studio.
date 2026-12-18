@@ -55,7 +55,7 @@ cd "$WORK/FFmpeg"
   --enable-libsvtav1 --disable-doc --disable-debug \
   --disable-ffplay --disable-ffprobe \
   --extra-cflags="-I$PREFIX/include" \
-  --extra-ldflags="-L$PREFIX/lib" \
+  --extra-ldflags="-L$PREFIX/lib -Wl,-z,max-page-size=16384" \
   --extra-libs="-lc++_static -lm -ldl -llog"
 
 grep -q '^#define CONFIG_LIBSVTAV1_ENCODER 1' config_components.h
