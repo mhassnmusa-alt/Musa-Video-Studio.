@@ -88,11 +88,21 @@ object FfmpegEngine {
                     // Advanced timeline filters use one continuous render to preserve exact subtitle,
                     // trim, overlay and audio timestamps. Plain parallel presets retain parallel encoding.
                     val durationMs = probeDuration(exe, input)
-                    val start = settings.trimStartMs.coerceAtLeast(0L)
-                    val end = settings.trimEndMs?.coerceAtMost(durationMs) ?: durationMs
-                    require(end > start) { "نهاية القص يجب أن تكون بعد بدايته." }
-                    val renderDuration = end - start
-                    val args = buildEncodeArgs(exe, input, output, height, crf, settings, renderDuration)
+                    val timeline = settings.timelineSegments
+                    val renderDuration: Long
+                    val args: List<String>
+                    if (timeline.isNotEmpty()) {
+                        require(timeline.all { it.startMs >= 0L && it.endMs > it.startMs && it.endMs <= durationMs }) { "مقطع زمني خارج مدة الفيديو." }
+                        renderDuration = timeline.sumOf { it.endMs - it.startMs }
+                        require(renderDuration > 0L) { "المخطط الزمني فارغ." }
+                        args = buildTimelineArgs(exe, input, output, height, crf, settings, timeline, renderDuration)
+                    } else {
+                        val start = settings.trimStartMs.coerceAtLeast(0L)
+                        val end = settings.trimEndMs?.coerceAtMost(durationMs) ?: durationMs
+                        require(end > start) { "نهاية القص يجب أن تكون بعد بدايته." }
+                        renderDuration = end - start
+                        args = buildEncodeArgs(exe, input, output, height, crf, settings, renderDuration)
+                    }
                     val code = runWithProgress(args, renderDuration, progress)
                     check(code == 0 && output.isFile && output.length() > 0L) {
                         "فشل التصدير. رمز FFmpeg: $code"
@@ -103,6 +113,93 @@ object FfmpegEngine {
             }
             main.post { result.onSuccess { complete(true, it) }.onFailure { complete(false, it.message ?: "فشل التصدير") } }
         }.start()
+    }
+
+    private fun buildTimelineArgs(
+        exe: File, input: File, output: File, height: Int, crf: Int,
+        s: RenderSettings, segments: List<RenderSegment>, totalMs: Long
+    ): List<String> {
+        val args = mutableListOf(exe.absolutePath, "-y", "-hide_banner", "-i", input.absolutePath)
+        val hasLogo = s.logoFile?.isFile == true
+        val hasMusic = s.audioFile?.isFile == true
+        val hasOriginalAudio = hasAudio(exe, input)
+        val logoIndex = 1
+        val musicIndex = if (hasLogo) 2 else 1
+        if (hasLogo) args += listOf("-loop", "1", "-i", s.logoFile!!.absolutePath)
+        if (hasMusic) {
+            if (!hasOriginalAudio) args += listOf("-stream_loop", "-1")
+            args += listOf("-i", s.audioFile!!.absolutePath)
+        }
+        val ratio = s.canvasRatio.ratio
+        val canvasFilters = if (ratio == null) listOf("scale=-2:" + height + ":flags=lanczos") else {
+            val width = even((height * ratio).toInt())
+            val size = width.toString() + ":" + height
+            if (s.canvasFit == CanvasFit.FIT)
+                listOf("scale=" + size + ":force_original_aspect_ratio=decrease:flags=lanczos", "pad=" + size + ":(ow-iw)/2:(oh-ih)/2")
+            else listOf("scale=" + size + ":force_original_aspect_ratio=increase:flags=lanczos", "crop=" + size)
+        }
+        val subtitleFilter = s.subtitleFile?.takeIf { it.isFile }?.let { file ->
+            val fonts = s.fontsDirectory?.takeIf { it.isDirectory }?.let { ":fontsdir='" + escapeFilterPath(it.absolutePath) + "'" }.orEmpty()
+            val style = "FontName=" + s.subtitleFontName.replace(Regex("[^A-Za-z0-9 _-]"), "") +
+                ",FontSize=" + s.subtitleSize + ",PrimaryColour=&H00" + s.subtitleColor.uppercase() +
+                ",Bold=" + (if (s.subtitleBold) 1 else 0) + ",Outline=2,Shadow=1,Alignment=2,MarginV=" + s.subtitleMarginV
+            "subtitles=filename='" + escapeFilterPath(file.absolutePath) + "'" + fonts + ":force_style='" + style + "'"
+        }
+        val effect = when (s.videoEffect) {
+            VideoEffect.NONE -> null
+            VideoEffect.GRAYSCALE -> "hue=s=0"
+            VideoEffect.SEPIA -> "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131"
+            VideoEffect.VINTAGE -> "eq=contrast=1.15:saturation=0.75:brightness=0.03"
+            VideoEffect.SHARPEN -> "unsharp=5:5:0.8:3:3:0.4"
+            VideoEffect.BLUR -> "boxblur=2:1"
+        }
+        val graph = mutableListOf<String>()
+        val videoLabels = mutableListOf<String>()
+        val audioLabels = mutableListOf<String>()
+        segments.forEachIndexed { index, segment ->
+            val filters = mutableListOf<String>()
+            subtitleFilter?.let { filters += it }
+            filters += "trim=start=" + seconds(segment.startMs) + ":end=" + seconds(segment.endMs)
+            filters += "setpts=PTS-STARTPTS"
+            filters += canvasFilters
+            effect?.let { filters += it }
+            graph += "[0:v]" + filters.joinToString(",") + "[v" + index + "]"
+            videoLabels += "[v" + index + "]"
+            if (hasOriginalAudio) {
+                graph += "[0:a]atrim=start=" + seconds(segment.startMs) + ":end=" + seconds(segment.endMs) +
+                    ",asetpts=PTS-STARTPTS[a" + index + "]"
+                audioLabels += "[a" + index + "]"
+            }
+        }
+        graph += videoLabels.joinToString("") + "concat=n=" + segments.size + ":v=1:a=0[basev]"
+        val needsFade = s.fadeInMs > 0L || s.fadeOutMs > 0L
+        if (needsFade) {
+            val fades = mutableListOf<String>()
+            if (s.fadeInMs > 0L) fades += "fade=t=in:st=0:d=" + seconds(s.fadeInMs)
+            if (s.fadeOutMs > 0L) fades += "fade=t=out:st=" + seconds((totalMs - s.fadeOutMs).coerceAtLeast(0L)) + ":d=" + seconds(s.fadeOutMs)
+            graph += "[basev]" + fades.joinToString(",") + "[faded]"
+        }
+        val baseVideo = if (needsFade) "faded" else "basev"
+        if (hasLogo) {
+            graph += "[" + logoIndex + ":v]scale=iw*" + s.logoSizePercent + "/100:-1,format=rgba,colorchannelmixer=aa=" + s.logoOpacity + "[logo]"
+            graph += "[" + baseVideo + "][logo]overlay=x=(W-w)*" + s.logoXPercent + "/100:y=(H-h)*" + s.logoYPercent + "/100:shortest=1[vout]"
+        } else graph += "[" + baseVideo + "]null[vout]"
+        if (hasOriginalAudio) graph += audioLabels.joinToString("") + "concat=n=" + segments.size + ":v=0:a=1[srca]"
+        if (hasMusic && hasOriginalAudio) {
+            graph += "[srca]volume=" + s.sourceAudioVolume + "[original]"
+            graph += "[" + musicIndex + ":a]volume=" + s.addedAudioVolume + "[music]"
+            graph += "[original][music]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        } else if (hasMusic) {
+            graph += "[" + musicIndex + ":a]volume=" + s.addedAudioVolume + ",atrim=duration=" + seconds(totalMs) + "[aout]"
+        } else if (hasOriginalAudio) graph += "[srca]volume=" + s.sourceAudioVolume + "[aout]"
+        args += listOf("-filter_complex", graph.joinToString(";"), "-map", "[vout]")
+        if (hasOriginalAudio || hasMusic) args += listOf("-map", "[aout]")
+        args += listOf("-c:v", "libsvtav1", "-preset", "6", "-crf", crf.toString(),
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+            "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", "-t", seconds(totalMs))
+        if (hasMusic && !hasOriginalAudio) args += "-shortest"
+        args += output.absolutePath
+        return args
     }
 
     private fun validateSettings(s: RenderSettings) {
