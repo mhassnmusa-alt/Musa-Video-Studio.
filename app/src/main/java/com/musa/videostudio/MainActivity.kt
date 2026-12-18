@@ -57,6 +57,8 @@ class MainActivity:ComponentActivity(){
  var timelineClips by remember{mutableStateOf(listOf<TimelineClip>())}
  var timelineEdited by remember{mutableStateOf(false)}
  var selectedClipId by remember{mutableStateOf("main-video")}
+ var clipTrimIn by remember{mutableStateOf("0")}
+ var clipTrimOut by remember{mutableStateOf("0")}
  var selectedCueIndex by remember{mutableIntStateOf(-1)}
  var cueText by remember{mutableStateOf("")}
  var cueStart by remember{mutableStateOf("0")}
@@ -176,6 +178,7 @@ class MainActivity:ComponentActivity(){
  }}
  LaunchedEffect(Unit){FfmpegEngine.checkSvtAv1(ctx){_,msg->encoder=msg}}
  LaunchedEffect(player){while(true){playhead=player.currentPosition.coerceAtLeast(0L);delay(100)}}
+ LaunchedEffect(selectedClipId,timelineClips){timelineClips.firstOrNull{it.id==selectedClipId}?.let{clipTrimIn=it.sourceInMs.toString();clipTrimOut=it.sourceOutMs.toString()}}
  LaunchedEffect(videoUri){if(videoUri!=null){repeat(80){if(player.duration>0L){if(timelineClips.isEmpty()){timelineClips=listOf(TimelineClip("main-video",source?.absolutePath.orEmpty(),0,0L,player.duration,0L,player.duration,"video"));selectedClipId="main-video"};return@LaunchedEffect};delay(250)}}}
  MaterialTheme(colorScheme=darkColorScheme(primary=ACCENT,background=BG,surface=PANEL)){
   CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl){
@@ -205,6 +208,33 @@ class MainActivity:ComponentActivity(){
          RadioButton(selected=clip.id==selectedClipId,onClick={selectedClipId=clip.id;player.seekTo(clip.sourceInMs)})
         }
        }
+      }
+      if(timelineClips.any{it.id==selectedClipId}){
+       Text("قص المقطع المحدد",color=ACCENT,fontWeight=FontWeight.Bold)
+       NumField("بداية المصدر للمقطع (ms)",clipTrimIn){clipTrimIn=it}
+       NumField("نهاية المصدر للمقطع (ms)",clipTrimOut){clipTrimOut=it}
+       OutlinedButton(onClick={
+        val idx=timelineClips.indexOfFirst{it.id==selectedClipId}
+        val clip=timelineClips.getOrNull(idx)
+        val from=clipTrimIn.toLongOrNull()
+        val to=clipTrimOut.toLongOrNull()
+        if(clip==null||from==null||to==null||from<0L||to<=from||to>player.duration){
+         status="أدخل بداية ونهاية صحيحتين داخل مدة الفيديو"
+        }else{
+         val oldDuration=clip.sourceOutMs-clip.sourceInMs
+         val newDuration=to-from
+         val delta=newDuration-oldDuration
+         timelineClips=timelineClips.mapIndexed{index,item->
+          when{
+           index==idx->item.copy(sourceInMs=from,sourceOutMs=to,endMs=item.startMs+newDuration)
+           index>idx->item.copy(startMs=item.startMs+delta,endMs=item.endMs+delta)
+           else->item
+          }
+         }
+         timelineEdited=true
+         status="تم تطبيق قص المقطع المحدد مع إعادة ضبط ترتيب المقاطع"
+        }
+       },enabled=source!=null&&player.duration>0L,modifier=Modifier.fillMaxWidth()){Text("تطبيق قص المقطع")}
       }
       Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
        OutlinedButton(onClick={
