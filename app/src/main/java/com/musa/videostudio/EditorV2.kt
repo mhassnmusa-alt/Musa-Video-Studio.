@@ -51,6 +51,8 @@ fun AllVideoStudioApp() {
     val prefs = remember { context.getSharedPreferences("all_video_studio", 0) }
     var projectNames by remember { mutableStateOf(prefs.getStringSet("projects", setOf("مشروعي الأول"))!!.toList()) }
     var projectName by remember { mutableStateOf("مشروعي الأول") }
+    val projectStore = remember { VideoProjectStore(context) }
+    var project by remember { mutableStateOf(projectStore.loadLast() ?: VideoProject(name = projectName)) }
     var inEditor by remember { mutableStateOf(false) }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var subtitleUri by remember { mutableStateOf<Uri?>(null) }
@@ -84,6 +86,11 @@ fun AllVideoStudioApp() {
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             videoUri = uri
+            val videoTrack = project.tracks.firstOrNull { it.kind == TrackKind.VIDEO } ?: project.tracks.first()
+            val clip = TimelineClip(sourceUri = uri.toString(), trackId = videoTrack.id, label = uri.lastPathSegment ?: "فيديو")
+            projectStore.checkpoint(project)
+            project = project.copy(tracks = project.tracks.map { if (it.id == videoTrack.id) it.copy(clips = it.clips + clip) else it }, updatedAt = System.currentTimeMillis())
+            projectStore.save(project)
             exoPlayer.setMediaItem(MediaItem.fromUri(uri))
             exoPlayer.prepare()
             exoPlayer.pause()
@@ -114,6 +121,14 @@ fun AllVideoStudioApp() {
                 if (d > 0L) {
                     durationMs = d
                     if (trimEnd == 0L || trimEnd > d) trimEnd = d
+                    val track = project.tracks.firstOrNull { it.kind == TrackKind.VIDEO }
+                    val pending = track?.clips?.lastOrNull { it.sourceUri == videoUri.toString() && it.sourceEndMs == 0L }
+                    if (track != null && pending != null) {
+                        project = project.copy(tracks = project.tracks.map { t ->
+                            if (t.id == track.id) t.copy(clips = t.clips.map { c -> if (c.id == pending.id) c.copy(sourceEndMs = d) else c }) else t
+                        }, updatedAt = System.currentTimeMillis())
+                        projectStore.save(project)
+                    }
                 }
                 delay(200)
             }
@@ -235,10 +250,24 @@ fun AllVideoStudioApp() {
                             onValueChange = { value -> positionMs = value.toLong(); exoPlayer.seekTo(positionMs) },
                             valueRange = 0f..(durationMs.coerceAtLeast(1L).toFloat())
                         )
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            repeat(12) { i ->
-                                Box(Modifier.width(54.dp).height(34.dp).background(if (i % 2 == 0) Color(0xFF273653) else Color(0xFF1C2941), RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
-                                    Text(if (durationMs > 0) formatStudioTime(durationMs * i / 12) else "—", fontSize = 9.sp, color = Color.LightGray)
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            project.tracks.forEach { track ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(track.name, color = Color(0xFFB8C8E8), fontSize = 10.sp, modifier = Modifier.width(100.dp))
+                                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (track.clips.isEmpty()) {
+                                            Text("مسار فارغ", color = Color.DarkGray, fontSize = 10.sp)
+                                        } else track.clips.forEach { clip ->
+                                            Surface(color = when (track.kind) {
+                                                TrackKind.VIDEO -> Color(0xFF294D83)
+                                                TrackKind.AUDIO -> Color(0xFF315D4C)
+                                                TrackKind.TEXT -> Color(0xFF75558D)
+                                                TrackKind.OVERLAY -> Color(0xFF8A6338)
+                                            }, shape = RoundedCornerShape(5.dp)) {
+                                                Text(clip.label.ifBlank { "مقطع" }, color = Color.White, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -265,12 +294,24 @@ fun AllVideoStudioApp() {
                             "تقسيم" -> {
                                 Text("تقسيم عند موضع المؤشر الحالي", fontWeight = FontWeight.Bold)
                                 Button(onClick = {
-                                    if (positionMs > 0 && positionMs < durationMs) {
+                                    val track = project.tracks.firstOrNull { it.kind == TrackKind.VIDEO }
+                                    val clip = track?.clips?.firstOrNull { positionMs > it.timelineStartMs && positionMs < it.timelineEndMs }
+                                    if (track != null && clip != null) {
+                                        val sourceCut = clip.sourceStartMs + ((positionMs - clip.timelineStartMs) * clip.speed).toLong()
+                                        val left = clip.copy(sourceEndMs = sourceCut)
+                                        val right = clip.copy(id = java.util.UUID.randomUUID().toString(), sourceStartMs = sourceCut, timelineStartMs = positionMs)
+                                        projectStore.checkpoint(project)
+                                        project = project.copy(tracks = project.tracks.map { t ->
+                                            if (t.id == track.id) t.copy(clips = t.clips.flatMap { if (it.id == clip.id) listOf(left, right) else listOf(it) }) else t
+                                        }, updatedAt = System.currentTimeMillis())
+                                        projectStore.save(project)
+                                        status = "تم تقسيم المقطع إلى جزأين عند ${formatStudioTime(positionMs)}"
+                                    } else {
                                         splitPoints = (splitPoints + positionMs).distinct().sorted()
-                                        status = "أضيفت علامة تقسيم عند ${formatStudioTime(positionMs)}"
+                                        status = "لا يوجد مقطع عند المؤشر؛ أضيفت علامة تقسيم فقط."
                                     }
-                                }) { Text("إضافة نقطة تقسيم هنا") }
-                                Text("هذه نقاط تقسيم للمشروع؛ إخراج المقاطع كملفات مستقلة يحتاج محرك التصدير.", color = Color.LightGray, fontSize = 10.sp)
+                                }) { Text("تقسيم المقطع عند المؤشر") }
+                                Text("يُقسّم المقطع داخل بيانات المشروع. إخراج جميع المسارات معاً ما زال ضمن بناء محرك التركيب.", color = Color.LightGray, fontSize = 10.sp)
                             }
                             "نسبة الشاشة" -> {
                                 Text("نسبة وأبعاد الإطار", fontWeight = FontWeight.Bold)
