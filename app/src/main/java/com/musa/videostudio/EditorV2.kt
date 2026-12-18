@@ -87,7 +87,8 @@ fun AllVideoStudioApp() {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             videoUri = uri
             val videoTrack = project.tracks.firstOrNull { it.kind == TrackKind.VIDEO } ?: project.tracks.first()
-            val clip = TimelineClip(sourceUri = uri.toString(), trackId = videoTrack.id, label = uri.lastPathSegment ?: "فيديو")
+            val nextTimelineStart = videoTrack.clips.maxOfOrNull { it.timelineEndMs } ?: 0L
+            val clip = TimelineClip(sourceUri = uri.toString(), trackId = videoTrack.id, timelineStartMs = nextTimelineStart, label = uri.lastPathSegment ?: "فيديو")
             projectStore.checkpoint(project)
             project = project.copy(tracks = project.tracks.map { if (it.id == videoTrack.id) it.copy(clips = it.clips + clip) else it }, updatedAt = System.currentTimeMillis())
             projectStore.save(project)
