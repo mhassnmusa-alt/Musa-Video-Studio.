@@ -1,7 +1,7 @@
-name: Android APK Build
+name: Musa Studio Complete APK
 on:
   push:
-    branches: [main, fresh-rebuild]
+    branches: [musa-studio-complete]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,12 +16,15 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - name: Upload APK
+      - name: Build standalone Android APK
+        run: |
+          gradle --no-daemon clean assembleDebug
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/*.apk dist/Musa-Studio-Complete-debug.apk
+      - name: Upload standalone APK package
         uses: actions/upload-artifact@v4
         with:
-          name: Musa-Video-Studio-fresh-rebuild-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: Musa-Studio-Complete-APK
+          path: dist/Musa-Studio-Complete-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
