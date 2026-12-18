@@ -69,6 +69,8 @@ fun AllVideoStudioApp() {
     var flipHorizontal by remember { mutableStateOf(false) }
     var flipVertical by remember { mutableStateOf(false) }
     var audioVolume by remember { mutableFloatStateOf(1f) }
+    var logoKeyColor by remember { mutableStateOf("بدون") }
+    var logoKeyStrength by remember { mutableFloatStateOf(0.18f) }
     var tool by remember { mutableStateOf("قص") }
     var status by remember { mutableStateOf("أنشئ مشروعاً ثم استورد فيديو للبدء") }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -394,7 +396,15 @@ fun AllVideoStudioApp() {
                             "الشعار" -> {
                                 Button(onClick = { logoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد شعار / علامة مائية") }
                                 Text(logoUri?.lastPathSegment ?: "لم يتم اختيار شعار", color = Color.LightGray, fontSize = 11.sp)
-                                Text("استخدم PNG شفافاً للحفاظ على الحواف. إزالة الخلفية تلقائياً غير مفعّلة بعد لتجنب إتلاف تفاصيل الشعار.", fontSize = 10.sp, color = Color.LightGray)
+                                Text("إزالة خلفية بلون موحّد (Chroma Key)", fontWeight = FontWeight.Bold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf("بدون", "أبيض", "أسود", "أخضر").forEach { key ->
+                                        FilterChip(selected = logoKeyColor == key, onClick = { logoKeyColor = key }, label = { Text(key) })
+                                    }
+                                }
+                                Text("قوة إزالة اللون: ${(logoKeyStrength * 100).toInt()}%", color = Color.LightGray, fontSize = 10.sp)
+                                Slider(value = logoKeyStrength, onValueChange = { logoKeyStrength = it }, valueRange = 0.02f..0.5f)
+                                Text("هذه إزالة للون الخلفية المتجانس مع تنعيم الحواف، وليست إزالة ذكية للخلفيات المعقدة.", fontSize = 10.sp, color = Color.LightGray)
                             }
                             "انتقالات" -> {
                                 Text("تأثيرات دخول وخروج المقطع", fontWeight = FontWeight.Bold)
@@ -462,7 +472,7 @@ fun AllVideoStudioApp() {
                             videoUri!!, profile, height, crf,
                             trimStartMs = trimStart, trimEndMs = trimEnd, aspect = aspect,
                             subtitleText = subtitleText, subtitleSize = subtitleSize.toInt(), subtitleColor = subtitleColor,
-                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition, rotation = rotation, flipHorizontal = flipHorizontal, flipVertical = flipVertical, volume = audioVolume,
+                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition, rotation = rotation, flipHorizontal = flipHorizontal, flipVertical = flipVertical, volume = audioVolume, logoKeyColor = logoKeyColor, logoKeyStrength = logoKeyStrength,
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
                                 exportBusy = false
