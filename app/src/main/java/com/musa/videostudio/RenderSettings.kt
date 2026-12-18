@@ -39,6 +39,8 @@ data class RenderSettings(
     val sourceAudioVolume: Float = 1f,
     val canvasRatio: CanvasRatio = CanvasRatio.ORIGINAL,
     val canvasFit: CanvasFit = CanvasFit.FIT,
+    val cropXPercent: Int = 50,
+    val cropYPercent: Int = 50,
     val videoEffect: VideoEffect = VideoEffect.NONE,
     val fadeInMs: Long = 0L,
     val fadeOutMs: Long = 0L,
