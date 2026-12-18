@@ -40,7 +40,6 @@ export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
 export STRIP="$TOOLCHAIN/bin/llvm-strip"
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
 export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
-export PKG_CONFIG_SYSROOT_DIR="$TOOLCHAIN/sysroot"
 export CFLAGS="-O3 -fPIC"
 export CXXFLAGS="-O3 -fPIC"
 
