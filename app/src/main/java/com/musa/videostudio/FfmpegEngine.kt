@@ -8,6 +8,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.Locale
 
 enum class ExportMode(val label: String, val height: Int?, val crf: Int?) {
     DONGHUA_1080("تصدير مضغوط 1080p للدونغهوا", 1080, 36),
@@ -19,10 +20,6 @@ enum class ExportMode(val label: String, val height: Int?, val crf: Int?) {
     PARALLEL_3("ضغط متوازي ثلاثي", null, null)
 }
 
-/**
- * Runs the bundled Android FFmpeg executable. The executable is produced by
- * scripts/build-ffmpeg-android.sh and contains the official SVT-AV1 encoder.
- */
 object FfmpegEngine {
     private val main = Handler(Looper.getMainLooper())
     private val active = ConcurrentHashMap.newKeySet<Process>()
@@ -34,8 +31,6 @@ object FfmpegEngine {
         require(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" }) {
             "هذه النسخة مدمجة لمعمارية arm64-v8a فقط."
         }
-        // Android 10+ blocks execve() from writable app data directories.
-        // JNI libraries are extracted by PackageManager into the read-only nativeLibraryDir.
         val target = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
         check(target.isFile && target.length() > 0L && target.canExecute()) {
             "ملف FFmpeg التنفيذي غير موجود في مكتبات التطبيق المستخرجة."
@@ -72,24 +67,33 @@ object FfmpegEngine {
         customHeight: Int,
         customCrf: Int,
         progress: (Float) -> Unit,
-        complete: (Boolean, String) -> Unit
+        complete: (Boolean, String) -> Unit,
+        settings: RenderSettings = RenderSettings()
     ) {
         cancelRequested = false
         Thread {
             val result = runCatching {
                 require(input.isFile && input.length() > 0L) { "ملف الفيديو غير موجود أو فارغ." }
+                validateSettings(settings)
                 val exe = binary(context.applicationContext)
                 val height = mode.height ?: customHeight
                 val crf = mode.crf ?: customCrf
                 require(height in 144..4320 && crf in 0..63) { "إعدادات الدقة أو CRF غير صالحة." }
                 output.parentFile?.mkdirs()
-                if (mode == ExportMode.PARALLEL_2 || mode == ExportMode.PARALLEL_3) {
-                    exportParallel(exe, input, output, height, crf, if (mode == ExportMode.PARALLEL_2) 2 else 3, progress)
+                val parallel = mode == ExportMode.PARALLEL_2 || mode == ExportMode.PARALLEL_3
+                if (parallel && !settings.hasAdvancedEdits()) {
+                    exportParallel(exe, input, output, height, crf,
+                        if (mode == ExportMode.PARALLEL_2) 2 else 3, progress)
                 } else {
+                    // Advanced timeline filters use one continuous render to preserve exact subtitle,
+                    // trim, overlay and audio timestamps. Plain parallel presets retain parallel encoding.
                     val durationMs = probeDuration(exe, input)
-                    require(durationMs > 0L) { "مدة الفيديو غير صالحة لقياس تقدم التصدير." }
-                    val args = encodeArgs(exe, input, output, height, crf)
-                    val code = runWithProgress(args, durationMs, progress)
+                    val start = settings.trimStartMs.coerceAtLeast(0L)
+                    val end = settings.trimEndMs?.coerceAtMost(durationMs) ?: durationMs
+                    require(end > start) { "نهاية القص يجب أن تكون بعد بدايته." }
+                    val renderDuration = end - start
+                    val args = buildEncodeArgs(exe, input, output, height, crf, settings, renderDuration)
+                    val code = runWithProgress(args, renderDuration, progress)
                     check(code == 0 && output.isFile && output.length() > 0L) {
                         "فشل التصدير. رمز FFmpeg: $code"
                     }
@@ -101,14 +105,106 @@ object FfmpegEngine {
         }.start()
     }
 
-    private fun encodeArgs(exe: File, input: File, output: File, height: Int, crf: Int): List<String> =
-        listOf(
-            exe.absolutePath, "-y", "-hide_banner", "-i", input.absolutePath,
-            "-map", "0:v:0", "-map", "0:a?", "-vf", "scale=-2:$height:flags=lanczos",
+    private fun validateSettings(s: RenderSettings) {
+        require(s.trimStartMs >= 0L && (s.trimEndMs == null || s.trimEndMs > s.trimStartMs)) { "نطاق القص غير صالح." }
+        require(s.subtitleSize in 8..160 && s.subtitleMarginV in 0..2000) { "إعدادات الترجمة غير صالحة." }
+        require(s.logoSizePercent in 1..100 && s.logoXPercent in 0..100 && s.logoYPercent in 0..100) { "موضع أو حجم الشعار غير صالح." }
+        require(s.logoOpacity in 0f..1f && s.addedAudioVolume in 0f..3f && s.sourceAudioVolume in 0f..3f) { "مستوى الصوت أو شفافية الشعار غير صالح." }
+        s.subtitleFile?.let { require(it.isFile) { "ملف الترجمة غير موجود." } }
+        s.logoFile?.let { require(it.isFile) { "ملف الشعار غير موجود." } }
+        s.audioFile?.let { require(it.isFile) { "ملف الصوت غير موجود." } }
+    }
+
+    private fun buildEncodeArgs(
+        exe: File, input: File, output: File, height: Int, crf: Int,
+        s: RenderSettings, durationMs: Long
+    ): List<String> {
+        val args = mutableListOf(exe.absolutePath, "-y", "-hide_banner")
+        if (s.trimStartMs > 0L) args += listOf("-ss", seconds(s.trimStartMs))
+        args += listOf("-i", input.absolutePath)
+        if (s.logoFile?.isFile == true) args += listOf("-loop", "1", "-i", s.logoFile.absolutePath)
+        val audioIndex = if (s.logoFile?.isFile == true) 2 else 1
+        if (s.audioFile?.isFile == true) args += listOf("-i", s.audioFile.absolutePath)
+        if (s.trimEndMs != null) args += listOf("-t", seconds(durationMs))
+
+        val filters = mutableListOf<String>()
+        val ratio = s.canvasRatio.ratio
+        if (ratio == null) {
+            filters += "scale=-2:$height:flags=lanczos"
+        } else {
+            val width = even((height * ratio).toInt())
+            val canvas = "${width}:$height"
+            if (s.canvasFit == CanvasFit.FIT) {
+                filters += "scale=$canvas:force_original_aspect_ratio=decrease:flags=lanczos"
+                filters += "pad=$canvas:(ow-iw)/2:(oh-ih)/2"
+            } else {
+                filters += "scale=$canvas:force_original_aspect_ratio=increase:flags=lanczos"
+                filters += "crop=$canvas"
+            }
+        }
+        s.subtitleFile?.takeIf { it.isFile }?.let { file ->
+            val fontDir = s.fontsDirectory?.takeIf { it.isDirectory }?.let { ":fontsdir='${escapeFilterPath(it.absolutePath)}'" }.orEmpty()
+            val style = "FontSize=${s.subtitleSize},Alignment=2,MarginV=${s.subtitleMarginV}"
+            filters += "subtitles=filename='${escapeFilterPath(file.absolutePath)}'$fontDir:force_style='$style'"
+        }
+
+        val hasLogo = s.logoFile?.isFile == true
+        val hasAddedAudio = s.audioFile?.isFile == true
+        val hasSourceAudio = hasAudio(exe, input)
+        val useGraph = hasLogo || hasAddedAudio || (s.sourceAudioVolume != 1f && hasSourceAudio)
+        if (!useGraph) {
+            args += listOf("-vf", filters.joinToString(","))
+        } else {
+            val graph = mutableListOf<String>()
+            val baseChain = filters.joinToString(",")
+            if (hasLogo) {
+                graph += "[0:v]$baseChain[basev]"
+                val size = s.logoSizePercent.coerceIn(1,100)
+                graph += "[1:v]scale=iw*$size/100:-1,format=rgba,colorchannelmixer=aa=${s.logoOpacity.coerceIn(0f,1f)}[logo]"
+                val x = s.logoXPercent.coerceIn(0,100)
+                val y = s.logoYPercent.coerceIn(0,100)
+                graph += "[basev][logo]overlay=x=(W-w)*$x/100:y=(H-h)*$y/100:shortest=1[vout]"
+            } else {
+                graph += "[0:v]$baseChain[vout]"
+            }
+            if (hasAddedAudio && hasSourceAudio) {
+                graph += "[0:a]volume=${s.sourceAudioVolume}[srca]"
+                graph += "[$audioIndex:a]volume=${s.addedAudioVolume}[musa]"
+                graph += "[srca][musa]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+            } else if (hasAddedAudio) {
+                graph += "[$audioIndex:a]volume=${s.addedAudioVolume}[aout]"
+            } else if (hasSourceAudio) {
+                graph += "[0:a]volume=${s.sourceAudioVolume}[aout]"
+            }
+            args += listOf("-filter_complex", graph.joinToString(";"), "-map", "[vout]")
+            if (hasAddedAudio || (hasSourceAudio && s.sourceAudioVolume != 1f)) args += listOf("-map", "[aout]")
+            else args += listOf("-map", "0:a?")
+        }
+
+        args += listOf(
             "-c:v", "libsvtav1", "-preset", "6", "-crf", crf.toString(),
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
-            "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output.absolutePath
+            "-movflags", "+faststart", "-progress", "pipe:1", "-nostats"
         )
+        if (hasAddedAudio) args += "-shortest"
+        args += output.absolutePath
+        return args
+    }
+
+    private fun hasAudio(exe: File, input: File): Boolean {
+        val p = ProcessBuilder(exe.absolutePath, "-hide_banner", "-i", input.absolutePath)
+            .redirectErrorStream(true).start()
+        val output = p.inputStream.bufferedReader().use { it.readText() }
+        p.waitFor()
+        return Regex("Stream #\\d+:\\d+.*Audio:", RegexOption.IGNORE_CASE).containsMatchIn(output)
+    }
+
+    private fun seconds(ms: Long) = String.format(Locale.US, "%.3f", ms.coerceAtLeast(0L) / 1000.0)
+    private fun even(value: Int) = if (value % 2 == 0) value else value - 1
+
+    private fun escapeFilterPath(path: String): String =
+        path.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+            .replace(",", "\\,").replace("[", "\\[").replace("]", "\\]")
 
     private fun runWithProgress(args: List<String>, durationMs: Long, progress: (Float) -> Unit): Int {
         check(!cancelRequested) { "أُلغي التصدير." }
@@ -117,13 +213,13 @@ object FfmpegEngine {
         process.inputStream.bufferedReader().useLines { lines ->
             lines.forEach { line ->
                 if (cancelRequested) process.destroyForcibly()
-                val timestampUs = when {
+                val timestamp = when {
                     line.startsWith("out_time_us=") -> line.substringAfter('=').toLongOrNull()
-                    line.startsWith("out_time_ms=") -> line.substringAfter('=').toLongOrNull()
+                    line.startsWith("out_time_ms=") -> line.substringAfter('=').toLongOrNull()?.times(1000L)
                     else -> null
                 }
-                if (timestampUs != null && durationMs > 0L) {
-                    val fraction = (timestampUs.toDouble() / (durationMs * 1000.0)).toFloat().coerceIn(0f, 0.99f)
+                if (timestamp != null && durationMs > 0L) {
+                    val fraction = (timestamp.toDouble() / (durationMs * 1000.0)).toFloat().coerceIn(0f, 0.99f)
                     main.post { progress(fraction) }
                 }
             }
@@ -166,9 +262,8 @@ object FfmpegEngine {
                     val segment = File(dir, "part_$index.mp4")
                     val args = listOf(
                         exe.absolutePath, "-y", "-hide_banner",
-                        "-ss", "%.3f".format(java.util.Locale.US, startMs / 1000.0),
-                        "-i", input.absolutePath,
-                        "-t", "%.3f".format(java.util.Locale.US, (endMs - startMs) / 1000.0),
+                        "-ss", seconds(startMs), "-i", input.absolutePath,
+                        "-t", seconds(endMs - startMs),
                         "-map", "0:v:0", "-map", "0:a?", "-vf", "scale=-2:$height:flags=lanczos",
                         "-c:v", "libsvtav1", "-preset", "6", "-crf", crf.toString(),
                         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
@@ -201,11 +296,8 @@ object FfmpegEngine {
             list.writeText((0 until parts).joinToString("\n") { index ->
                 "file '${File(dir, "part_$index.mp4").absolutePath.replace("'", "'\\''")}'"
             })
-            val concatArgs = listOf(
-                exe.absolutePath, "-y", "-hide_banner", "-f", "concat", "-safe", "0",
-                "-i", list.absolutePath, "-c", "copy", "-movflags", "+faststart",
-                output.absolutePath
-            )
+            val concatArgs = listOf(exe.absolutePath, "-y", "-hide_banner", "-f", "concat", "-safe", "0",
+                "-i", list.absolutePath, "-c", "copy", "-movflags", "+faststart", output.absolutePath)
             val process = ProcessBuilder(concatArgs).redirectErrorStream(true).start()
             active.add(process)
             val log = process.inputStream.bufferedReader().use { it.readText() }
