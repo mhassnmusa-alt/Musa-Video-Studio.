@@ -108,6 +108,7 @@ object FfmpegEngine {
     private fun validateSettings(s: RenderSettings) {
         require(s.trimStartMs >= 0L && (s.trimEndMs == null || s.trimEndMs > s.trimStartMs)) { "نطاق القص غير صالح." }
         require(s.subtitleSize in 8..160 && s.subtitleMarginV in 0..2000) { "إعدادات الترجمة غير صالحة." }
+        require(s.subtitleColor.matches(Regex("[0-9A-Fa-f]{6}"))) { "لون الترجمة يجب أن يكون ست خانات HEX." }
         require(s.logoSizePercent in 1..100 && s.logoXPercent in 0..100 && s.logoYPercent in 0..100) { "موضع أو حجم الشعار غير صالح." }
         require(s.logoOpacity in 0f..1f && s.addedAudioVolume in 0f..3f && s.sourceAudioVolume in 0f..3f) { "مستوى الصوت أو شفافية الشعار غير صالح." }
         s.subtitleFile?.let { require(it.isFile) { "ملف الترجمة غير موجود." } }
@@ -144,7 +145,7 @@ object FfmpegEngine {
         }
         s.subtitleFile?.takeIf { it.isFile }?.let { file ->
             val fontDir = s.fontsDirectory?.takeIf { it.isDirectory }?.let { ":fontsdir='${escapeFilterPath(it.absolutePath)}'" }.orEmpty()
-            val style = "FontSize=${s.subtitleSize},Alignment=2,MarginV=${s.subtitleMarginV}"
+            val style = "FontName=${s.subtitleFontName.replace(Regex("[^A-Za-z0-9 _-]"), "")},FontSize=${s.subtitleSize},PrimaryColour=&H00${s.subtitleColor.uppercase()},Bold=${if(s.subtitleBold)1 else 0},Outline=2,Shadow=1,Alignment=2,MarginV=${s.subtitleMarginV}"
             filters += "subtitles=filename='${escapeFilterPath(file.absolutePath)}'$fontDir:force_style='$style'"
         }
 
@@ -186,7 +187,7 @@ object FfmpegEngine {
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
             "-movflags", "+faststart", "-progress", "pipe:1", "-nostats"
         )
-        if (hasAddedAudio) args += "-shortest"
+        if (hasAddedAudio && !hasSourceAudio) args += "-shortest"
         args += output.absolutePath
         return args
     }
