@@ -61,8 +61,12 @@ cmake -S "$WORK/harfbuzz" -B "$WORK/harfbuzz-build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
-  -DCMAKE_PREFIX_PATH="$PREFIX" -DBUILD_SHARED_LIBS=OFF \
-  -DHB_BUILD_UTILS=OFF -DHB_BUILD_SUBSET=OFF -DHB_HAVE_FREETYPE=ON \
+  -DCMAKE_PREFIX_PATH="$PREFIX" \
+  -DFREETYPE_INCLUDE_DIR_ft2build="$PREFIX/include/freetype2" \
+  -DFREETYPE_INCLUDE_DIR_freetype2="$PREFIX/include/freetype2" \
+  -DFREETYPE_LIBRARY="$PREFIX/lib/libfreetype.a" \
+  -DFREETYPE_LIBRARY_RELEASE="$PREFIX/lib/libfreetype.a" \
+  -DBUILD_SHARED_LIBS=OFF -DHB_BUILD_UTILS=OFF -DHB_BUILD_SUBSET=OFF -DHB_HAVE_FREETYPE=ON \
   -DHB_HAVE_GLIB=OFF -DHB_HAVE_ICU=OFF -DHB_HAVE_GRAPHITE=OFF
 cmake --build "$WORK/harfbuzz-build" --parallel 2
 cmake --install "$WORK/harfbuzz-build"
