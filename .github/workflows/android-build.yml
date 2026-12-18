@@ -3,6 +3,9 @@ on:
   push:
     branches: [musa-studio-standalone]
   workflow_dispatch:
+concurrency:
+  group: musa-studio-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
