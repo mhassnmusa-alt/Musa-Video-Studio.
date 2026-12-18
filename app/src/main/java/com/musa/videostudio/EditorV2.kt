@@ -360,7 +360,7 @@ fun AllVideoStudioApp() {
                             }
                             "ترجمة" -> {
                                 Button(onClick = { subtitlePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد ملف ترجمة") }
-                                OutlinedTextField(subtitleText, { subtitleText = it }, modifier = Modifier.fillMaxWidth().height(110.dp), label = { Text("نص الترجمة (SRT / VTT / ASS كنص)") })
+                                OutlinedTextField(subtitleText, { subtitleText = it }, modifier = Modifier.fillMaxWidth().height(110.dp), label = { Text("نص الترجمة (SRT / WebVTT)") })
                                 Text("الحجم: ${subtitleSize.toInt()}", fontSize = 11.sp)
                                 Slider(value = subtitleSize, onValueChange = { subtitleSize = it }, valueRange = 12f..48f)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
