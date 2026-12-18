@@ -77,10 +77,23 @@ class FfmpegExportEngine(private val context: Context) {
                     fontFile = fontUri?.let { uri -> File(context.cacheDir, "allvideo_font_${System.nanoTime()}" + (uri.lastPathSegment?.substringAfterLast('.', "")?.let { if (it.isNotBlank()) ".$it" else ".ttf" } ?: ".ttf")).also { target ->
                         context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
                     } }
-                    musicFile = musicUri?.let { uri -> File(context.cacheDir, "allvideo_music_${System.nanoTime()}.audio").also { target ->
-                        context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
-                            ?: throw IllegalStateException("تعذرت قراءة ملف الموسيقى.")
-                    } }
+                    musicFile = musicUri?.let { uri ->
+                        val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                        val uriExt = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
+                        val ext = when {
+                            uriExt in listOf("mp3", "m4a", "aac", "wav", "ogg", "flac", "opus") -> uriExt
+                            mime.contains("mpeg") -> "mp3"
+                            mime.contains("wav") -> "wav"
+                            mime.contains("aac") -> "aac"
+                            mime.contains("ogg") -> "ogg"
+                            mime.contains("flac") -> "flac"
+                            else -> "m4a"
+                        }
+                        File(context.cacheDir, "allvideo_music_${System.nanoTime()}.$ext").also { target ->
+                            context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
+                                ?: throw IllegalStateException("تعذرت قراءة ملف الموسيقى.")
+                        }
+                    }
                     val startSec = trimStartMs.coerceAtLeast(0L) / 1000.0
                     val endSec = if (trimEndMs > trimStartMs) trimEndMs / 1000.0 else duration
                     if (startSec >= endSec || endSec > duration + 0.5) throw IllegalArgumentException("نطاق القص غير صالح.")
