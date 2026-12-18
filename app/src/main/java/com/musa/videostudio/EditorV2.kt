@@ -94,8 +94,27 @@ fun AllVideoStudioApp() {
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
 
     LaunchedEffect(project.id) {
+        trimStart = project.trimStartMs
+        trimEnd = project.trimEndMs
+        aspect = project.aspect
+        effect = project.effect
+        playbackSpeed = project.speed
+        rotation = project.rotation
+        flipHorizontal = project.flipHorizontal
+        flipVertical = project.flipVertical
+        audioVolume = project.volume
+        transition = project.transition
+        subtitleText = project.subtitleText
+        subtitleSize = project.subtitleSize.toFloat()
+        subtitleColor = project.subtitleColor
+        fontUri = project.fontUri?.let { Uri.parse(it) }
+        logoUri = project.logoUri?.let { Uri.parse(it) }
+        logoKeyColor = project.logoKeyColor
+        logoKeyStrength = project.logoKeyStrength
+        musicUri = project.musicUri?.let { Uri.parse(it) }
+        musicVolume = project.musicVolume
         val savedAudio = project.tracks.firstOrNull { it.kind == TrackKind.AUDIO }?.clips?.lastOrNull()
-        if (savedAudio != null) musicUri = runCatching { Uri.parse(savedAudio.sourceUri) }.getOrNull()
+        if (musicUri == null && savedAudio != null) musicUri = runCatching { Uri.parse(savedAudio.sourceUri) }.getOrNull()
         val savedClip = project.tracks.firstOrNull { it.kind == TrackKind.VIDEO }?.clips?.lastOrNull()
         if (savedClip != null) {
             val savedUri = runCatching { Uri.parse(savedClip.sourceUri) }.getOrNull()
@@ -106,6 +125,24 @@ fun AllVideoStudioApp() {
                 exoPlayer.pause()
             }
         }
+    }
+
+    LaunchedEffect(project.id, trimStart, trimEnd, aspect, effect, playbackSpeed, rotation, flipHorizontal, flipVertical,
+        audioVolume, transition, subtitleText, subtitleSize, subtitleColor, fontUri, logoUri, logoKeyColor,
+        logoKeyStrength, musicUri, musicVolume) {
+        delay(500)
+        val updated = project.copy(
+            trimStartMs = trimStart, trimEndMs = trimEnd, aspect = aspect, effect = effect,
+            speed = playbackSpeed, rotation = rotation, flipHorizontal = flipHorizontal, flipVertical = flipVertical,
+            volume = audioVolume, transition = transition, subtitleText = subtitleText,
+            subtitleSize = subtitleSize.toInt(), subtitleColor = subtitleColor,
+            fontUri = fontUri?.toString(), logoUri = logoUri?.toString(),
+            logoKeyColor = logoKeyColor, logoKeyStrength = logoKeyStrength,
+            musicUri = musicUri?.toString(), musicVolume = musicVolume,
+            updatedAt = System.currentTimeMillis()
+        )
+        project = updated
+        projectStore.save(updated)
     }
 
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
