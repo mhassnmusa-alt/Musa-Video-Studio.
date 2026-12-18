@@ -91,12 +91,12 @@ class FfmpegExportEngine(private val context: Context) {
                         val fontDir = fontFile?.parentFile?.absolutePath?.replace("\\", "\\\\")?.replace(":", "\\:")
                         val color = if (subtitleColor == "أصفر") "&H0000FFFF" else "&H00FFFFFF"
                         "subtitles='$escaped'" + (fontDir?.let { ":fontsdir='$it'" } ?: "") +
-                            ":force_style='FontSize=$subtitleSize,PrimaryColour=$color,Outline=1,Shadow=0'"
+                            ":force_style='FontSize=$subtitleSize,PrimaryColour=$color\\,Outline=1\\,Shadow=0'"
                     }
                     val filters = listOfNotNull(aspectFilter, subtitleFilter).joinToString(",")
                     val clipDuration = endSec - startSec
                     val cmd = if (logoFile != null) {
-                        "-y -ss $startSec -i ${quote(input.path)} -t $clipDuration -i ${quote(logoFile.path)} " +
+                        "-y -ss $startSec -i ${quote(input.path)} -i ${quote(logoFile.path)} -t $clipDuration " +
                             "-filter_complex \"[0:v]$filters[base];[1:v]scale=iw*0.18:-1[mark];[base][mark]overlay=W-w-24:H-h-24[v]\" " +
                             "-map \"[v]\" -map 0:a? -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
                     } else {
