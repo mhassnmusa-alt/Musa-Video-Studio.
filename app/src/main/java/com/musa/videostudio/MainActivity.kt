@@ -143,7 +143,7 @@ class MainActivity:ComponentActivity(){
       timelineClips.forEachIndexed{index,clip->
        Card(colors=CardDefaults.cardColors(containerColor=if(clip.id==selectedClipId)Color(0xFF293B59) else Color(0xFF101722)),modifier=Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-         Column(Modifier.weight(1f)){Text("مقطع \${index+1}",fontWeight=FontWeight.Bold);Text("\${clip.sourceInMs} – \${clip.sourceOutMs} ms",fontSize=10.sp,color=Color.LightGray)}
+         Column(Modifier.weight(1f)){Text("مقطع ${index+1}",fontWeight=FontWeight.Bold);Text("${clip.sourceInMs} – ${clip.sourceOutMs} ms",fontSize=10.sp,color=Color.LightGray)}
          RadioButton(selected=clip.id==selectedClipId,onClick={selectedClipId=clip.id})
         }
        }
@@ -157,7 +157,7 @@ class MainActivity:ComponentActivity(){
          val left=clip.copy(id=java.util.UUID.randomUUID().toString(),sourceOutMs=cut,endMs=clip.startMs+(cut-clip.sourceInMs))
          val right=clip.copy(id=java.util.UUID.randomUUID().toString(),startMs=left.endMs,sourceInMs=cut)
          timelineClips=timelineClips.toMutableList().apply{removeAt(idx);add(idx,right);add(idx,left)}
-         selectedClipId=right.id;timelineEdited=true;status="تم تقسيم المقطع عند \${cut} ms"
+         selectedClipId=right.id;timelineEdited=true;status="تم تقسيم المقطع عند ${cut} ms"
         }
        },enabled=source!=null){Text("تقسيم عند المؤشر")}
        OutlinedButton(onClick={
