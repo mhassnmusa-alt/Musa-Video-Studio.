@@ -52,8 +52,8 @@ git clone --depth 1 --branch v1.0.16 https://github.com/fribidi/fribidi.git "$WO
 cd "$WORK/fribidi"
 autoreconf -fi
 ./configure --host=aarch64-linux-android --prefix="$PREFIX" --disable-shared --enable-static
-make -j2
-make install
+make -C lib -j2
+make -C lib install
 
 git clone --depth 1 --branch 10.2.0 https://github.com/harfbuzz/harfbuzz.git "$WORK/harfbuzz"
 cmake -S "$WORK/harfbuzz" -B "$WORK/harfbuzz-build" -G Ninja \
