@@ -70,7 +70,7 @@ git clone --depth 1 --branch 0.17.3 https://github.com/libass/libass.git "$WORK/
 cd "$WORK/libass"
 autoreconf -fi
 ./configure --host=aarch64-linux-android --prefix="$PREFIX" \
-  --disable-shared --enable-static --disable-fontconfig --enable-harfbuzz
+  --disable-shared --enable-static --disable-fontconfig --disable-require-system-font-provider
 make -j2
 make install
 
