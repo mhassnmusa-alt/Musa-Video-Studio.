@@ -9,6 +9,18 @@ data class SubtitleCue(
 
 /** Parsers for common text subtitle formats. Times are retained in milliseconds. */
 object SubtitleParser {
+    fun toSrt(cues: List<SubtitleCue>): String = cues.mapIndexed { index, cue ->
+        fun stamp(ms: Long): String {
+            val value = ms.coerceAtLeast(0L)
+            val hours = value / 3_600_000L
+            val minutes = (value / 60_000L) % 60L
+            val seconds = (value / 1_000L) % 60L
+            val millis = value % 1_000L
+            return "%02d:%02d:%02d,%03d".format(java.util.Locale.US, hours, minutes, seconds, millis)
+        }
+        (index + 1).toString() + "\n" + stamp(cue.startMs) + " --> " + stamp(cue.endMs) + "\n" + cue.text
+    }.joinToString("\n\n")
+
     fun parse(content: String, formatHint: String = ""): List<SubtitleCue> {
         val hint = formatHint.lowercase()
         return when {
