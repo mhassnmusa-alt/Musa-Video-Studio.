@@ -34,15 +34,11 @@ object FfmpegEngine {
         require(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" }) {
             "هذه النسخة مدمجة لمعمارية arm64-v8a فقط."
         }
-        val target = File(context.filesDir, "native/arm64-v8a/ffmpeg")
-        if (!target.isFile || target.length() == 0L) {
-            target.parentFile?.mkdirs()
-            context.assets.open("native/arm64-v8a/ffmpeg").use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
-            }
-        }
-        check(target.setExecutable(true, true) || target.canExecute()) {
-            "تعذر تفعيل صلاحية تشغيل محرك FFmpeg."
+        // Android 10+ blocks execve() from writable app data directories.
+        // JNI libraries are extracted by PackageManager into the read-only nativeLibraryDir.
+        val target = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+        check(target.isFile && target.length() > 0L && target.canExecute()) {
+            "ملف FFmpeg التنفيذي غير موجود في مكتبات التطبيق المستخرجة."
         }
         cachedBinary = target
         return target
