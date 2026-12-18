@@ -39,13 +39,15 @@ class MainActivity:ComponentActivity(){
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun StudioApp(){
  val ctx=LocalContext.current
+ val projectStore=remember(ctx){ProjectStore(ctx)}
+ var projectId by remember{mutableStateOf(java.util.UUID.randomUUID().toString())}
  var videoUri by remember{mutableStateOf<Uri?>(null)}
  var source by remember{mutableStateOf<File?>(null)}
  var subtitle by remember{mutableStateOf("")}
  var subtitleName by remember{mutableStateOf("لا توجد ترجمة")}
  var subtitleCues by remember{mutableStateOf(emptyList<SubtitleCue>())}
  var fontName by remember{mutableStateOf("خط النظام")}
- var importedFontFamily by remember{mutableStateOf(FontFamily.Default)}
+ var importedFontFamily by remember{mutableStateOf<FontFamily>(FontFamily.Default)}
  var logoName by remember{mutableStateOf("لا يوجد شعار")}
  var logoFile by remember{mutableStateOf<File?>(null)}
  var logoBusy by remember{mutableStateOf(false)}
@@ -63,11 +65,12 @@ class MainActivity:ComponentActivity(){
  var running by remember{mutableStateOf(false)}
  var elapsed by remember{mutableLongStateOf(0L)}
  var projectName by remember{mutableStateOf("مشروع جديد")}
- val projects=remember{mutableStateListOf("مشروع جديد")}
+ val projects=remember(projectStore){mutableStateListOf<Pair<String,String>>().apply{addAll(projectStore.list())}}
+ fun refreshProjects(){projects.clear();projects.addAll(projectStore.list())}
  val player=remember(videoUri){ExoPlayer.Builder(ctx).build().apply{videoUri?.let{setMediaItem(MediaItem.fromUri(it));prepare()};playWhenReady=false}}
  DisposableEffect(player){onDispose{player.release()}}
  val videoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->
-  if(u!=null){videoUri=u;runCatching{ctx.contentResolver.takePersistableUriPermission(u,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);val f=File(ctx.cacheDir,"musa_source.mp4");ctx.contentResolver.openInputStream(u)?.use{s->FileOutputStream(f).use{s.copyTo(it)}};source=f;status="تم استيراد الفيديو"}.onFailure{status="تعذر تجهيز الفيديو: ${it.message}"}}
+  if(u!=null){videoUri=u;runCatching{ctx.contentResolver.takePersistableUriPermission(u,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);val dir=File(ctx.filesDir,"project_media").apply{mkdirs()};val ext=(u.lastPathSegment?: "video.mp4").substringAfterLast(".", "mp4").replace(Regex("[^A-Za-z0-9]"),"").ifBlank{"mp4"};val f=File(dir,"${projectId}_source.$ext");ctx.contentResolver.openInputStream(u)?.use{input->FileOutputStream(f).use{input.copyTo(it)}};source=f;status="تم استيراد الفيديو وحفظ نسخة دائمة للمشروع"}.onFailure{status="تعذر تجهيز الفيديو: ${it.message}"}}
  }
  val subPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
   subtitle=ctx.contentResolver.openInputStream(u)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty()
@@ -99,8 +102,8 @@ class MainActivity:ComponentActivity(){
   CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl){
    Scaffold(containerColor=BG,topBar={TopAppBar(title={Column{Text("MUSA VIDEO STUDIO",fontWeight=FontWeight.Black);Text("موسى حسن موسى سليمان • محرر الفيديو",fontSize=11.sp,color=Color.LightGray)}},actions={TextButton(onClick={if(!running)savePick.launch("MusaVideoStudio.mp4")}){Text("حفظ الناتج")}},colors=TopAppBarDefaults.topAppBarColors(containerColor=BG))}){padding->
     LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=13.dp),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=28.dp)){
-     item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={videoPick.launch(arrayOf("video/*"))},Modifier.weight(1f)){Text("استيراد فيديو")};OutlinedButton(onClick={projectName="مشروع ${projects.size+1}";projects.add(projectName)},Modifier.weight(1f)){Text("مشروع جديد")}}}
-     item{PanelCard("المشاريع"){OutlinedTextField(projectName,{projectName=it},label={Text("اسم المشروع")},modifier=Modifier.fillMaxWidth());projects.forEach{p->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text(p);TextButton(onClick={projects.add("$p - نسخة")}){Text("تكرار")}}}}}
+     item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={videoPick.launch(arrayOf("video/*"))},Modifier.weight(1f)){Text("استيراد فيديو")};OutlinedButton(onClick={projectId=java.util.UUID.randomUUID().toString();projectName="مشروع جديد";videoUri=null;source=null;subtitle="";subtitleCues=emptyList();subtitleName="لا توجد ترجمة";status="تم إنشاء مشروع جديد"},Modifier.weight(1f)){Text("مشروع جديد")}}}
+     item{PanelCard("إدارة المشاريع"){OutlinedTextField(projectName,{projectName=it},label={Text("اسم المشروع")},modifier=Modifier.fillMaxWidth());Button(onClick={runCatching{val clips=source?.takeIf{it.exists()}?.let{listOf(TimelineClip("main-video",it.absolutePath,0,0L,player.duration.coerceAtLeast(0L)))}?:emptyList();projectStore.save(StudioProject(projectId,projectName,System.currentTimeMillis(),System.currentTimeMillis(),clips,subtitle));refreshProjects();status="تم حفظ المشروع محلياً داخل التطبيق"}.onFailure{status="تعذر حفظ المشروع: ${it.message}"}},modifier=Modifier.fillMaxWidth()){Text("حفظ المشروع")};if(projects.isEmpty())Text("لا توجد مشاريع محفوظة بعد",color=Color.LightGray,fontSize=11.sp);projects.forEach{p->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(p.second,fontWeight=FontWeight.Medium);Text(p.first.take(8),fontSize=9.sp,color=Color.LightGray)};TextButton(onClick={runCatching{val saved=projectStore.load(p.first);projectId=saved.id;projectName=saved.name;subtitle=saved.subtitleText;subtitleCues=SubtitleParser.parse(subtitle,subtitleName);val clip=saved.clips.firstOrNull{it.kind=="video"};if(clip!=null){val f=File(clip.sourceUri);if(f.exists()){source=f;videoUri=Uri.fromFile(f)}else{source=null;videoUri=null;status="فُتح المشروع لكن ملف الفيديو غير موجود"}}else{source=null;videoUri=null;status="تم فتح المشروع"}}.onFailure{status="تعذر فتح المشروع: ${it.message}"};if(status=="تم فتح المشروع")status="تم فتح المشروع: ${p.second}"}){Text("فتح")};TextButton(onClick={runCatching{val newId=java.util.UUID.randomUUID().toString();projectStore.duplicate(p.first,newId,p.second+" - نسخة");refreshProjects();status="تم إنشاء نسخة من المشروع"}.onFailure{status="تعذر نسخ المشروع: ${it.message}"}){Text("نسخ")}}}}}
      item{PanelCard("معاينة الفيديو"){if(videoUri==null)Box(Modifier.fillMaxWidth().height(205.dp).background(Color.Black,RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){Text("استورد فيديو لعرضه",color=Color.LightGray)}else AndroidView(modifier=Modifier.fillMaxWidth().height(225.dp),factory={context->PlayerView(context).also{view->view.player=player;view.useController=true}},update={it.player=player});Text(source?.name?: "لا يوجد ملف مصدر",color=Color.LightGray,fontSize=11.sp)}}
      item{PanelCard("المخطط الزمني"){Text("مسار الفيديو",color=ACCENT,fontWeight=FontWeight.Bold);LinearProgressIndicator(progress={if(player.duration>0)(player.currentPosition.toFloat()/player.duration).coerceIn(0f,1f) else 0f},modifier=Modifier.fillMaxWidth());Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={player.seekTo(0)},enabled=videoUri!=null){Text("البداية")};Button(onClick={if(player.isPlaying)player.pause() else player.play()},enabled=videoUri!=null){Text("تشغيل / إيقاف")}};Text("القص والتقسيم يحتاجان مرحلة محرك الخط الزمني التالية.",fontSize=11.sp,color=Color.LightGray)}}
      item{PanelCard("الترجمة والخطوط"){Button(onClick={subPick.launch(arrayOf("text/*","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("استيراد SRT / ASS / VTT")};Text(subtitleName,color=Color.LightGray,fontSize=11.sp)
