@@ -15,7 +15,7 @@ enum class CanvasFit { FIT, FILL }
 enum class VideoEffect(val label: String) { NONE("بدون مؤثر"), GRAYSCALE("أبيض وأسود"), SEPIA("سيبيا"), VINTAGE("قديم"), SHARPEN("زيادة الحدة"), BLUR("ضبابي") }
 enum class TransitionType(val label: String, val ffmpeg: String) { NONE("بدون انتقال",""), FADE("تلاشي","fade"), DISSOLVE("ذوبان","dissolve"), WIPE_LEFT("مسح لليسار","wipeleft"), SLIDE_LEFT("انزلاق لليسار","slideleft"), CIRCLE_OPEN("فتح دائري","circleopen") }
 
-data class RenderSegment(val startMs: Long, val endMs: Long)
+data class RenderSegment(val startMs: Long, val endMs: Long, val sourcePath: String? = null)
 
 /** Non-destructive render options. Defaults preserve the existing standard AV1 presets. */
 data class RenderSettings(
