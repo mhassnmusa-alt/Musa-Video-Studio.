@@ -348,6 +348,9 @@ fun AllVideoStudioApp() {
                         exportProgress = 0f
                         ffmpegEngine.exportAv1(
                             videoUri!!, profile, height, crf,
+                            trimStartMs = trimStart, trimEndMs = trimEnd, aspect = aspect,
+                            subtitleText = subtitleText, subtitleSize = subtitleSize.toInt(), subtitleColor = subtitleColor,
+                            fontUri = fontUri, logoUri = logoUri,
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
                                 exportBusy = false
