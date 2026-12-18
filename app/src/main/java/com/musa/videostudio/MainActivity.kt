@@ -105,6 +105,7 @@ class MainActivity:ComponentActivity(){
  var playhead by remember{mutableLongStateOf(0L)}
  var projectName by remember{mutableStateOf("مشروع جديد")}
  val logoBitmap=remember(logoFile){logoFile?.let{runCatching{BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap()}.getOrNull()}}
+ val previewSubtitleColor=remember(subtitleColor){runCatching{Color(android.graphics.Color.parseColor("#$subtitleColor"))}.getOrDefault(Color.White)}
  val projects=remember(projectStore){mutableStateListOf<Pair<String,String>>().apply{addAll(projectStore.list())}}
  fun refreshProjects(){projects.clear();projects.addAll(projectStore.list())}
  val player=remember(videoUri){ExoPlayer.Builder(ctx).build().apply{videoUri?.let{setMediaItem(MediaItem.fromUri(it));prepare()};playWhenReady=false}}
@@ -197,7 +198,7 @@ class MainActivity:ComponentActivity(){
        AndroidView(modifier=Modifier.fillMaxSize(),factory={context->PlayerView(context).also{view->view.player=player;view.useController=true;view.resizeMode=if(canvasFit==CanvasFit.FILL)AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT}},update={it.player=player;it.resizeMode=if(canvasFit==CanvasFit.FILL)AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT})
        if(logoBitmap!=null){val w=previewWidth*((logoSize.toFloatOrNull()?:18f).coerceIn(1f,100f)/100f);Image(bitmap=logoBitmap,contentDescription="شعار المعاينة",contentScale=ContentScale.Fit,alpha=logoOpacity,modifier=Modifier.width(w).offset(x=(previewWidth-w)*((logoX.toFloatOrNull()?:90f).coerceIn(0f,100f)/100f),y=previewHeight*((logoY.toFloatOrNull()?:8f).coerceIn(0f,100f)/100f)))}
        val currentCue=subtitleCues.firstOrNull{playhead>=it.startMs&&playhead<=it.endMs}
-       if(currentCue!=null)Text(currentCue.text,color=Color.White,fontSize=(fontSize.toIntOrNull()?:42).coerceIn(8,96).sp,fontWeight=if(subtitleBold)FontWeight.Bold else FontWeight.Normal,fontFamily=importedFontFamily,modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=(subY.toIntOrNull()?:70).coerceIn(0,300).dp))
+       if(currentCue!=null)Text(currentCue.text,color=previewSubtitleColor,fontSize=(fontSize.toIntOrNull()?:42).coerceIn(8,96).sp,fontWeight=if(subtitleBold)FontWeight.Bold else FontWeight.Normal,fontFamily=importedFontFamily,modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=(subY.toIntOrNull()?:70).coerceIn(0,300).dp))
       }
      };Text(source?.name?: "لا يوجد ملف مصدر",color=Color.LightGray,fontSize=11.sp);Text("المؤثر المختار: ${videoEffect.label} • يظهر تطبيقه النهائي بعد التصدير",fontSize=10.sp,color=Color.LightGray)}}
      item{PanelCard("المخطط الزمني متعدد المقاطع"){
@@ -276,7 +277,7 @@ class MainActivity:ComponentActivity(){
       }
      }
      OutlinedTextField(subtitle,{subtitle=it;subtitleCues=SubtitleParser.parse(it,subtitleName);selectedCueIndex=-1},modifier=Modifier.fillMaxWidth().height(140.dp),label={Text("تعديل نص الترجمة")});Button(onClick={fontPick.launch(arrayOf("*/*"))},modifier=Modifier.fillMaxWidth()){Text("استيراد وتثبيت خط")};Text("ملف الخط النشط: $fontName",color=Color.LightGray,fontSize=11.sp);OutlinedTextField(subtitleFontFamilyName,{subtitleFontFamilyName=it},label={Text("اسم عائلة الخط داخل ملف الخط")},supportingText={Text("يُستخدم هذا الاسم عند حرق الترجمة. اتركه افتراضياً إذا لم تعرفه.")},modifier=Modifier.fillMaxWidth())
-     Text("معاينة الخط العربي: موسى ستوديو لتحرير الفيديو",fontFamily=importedFontFamily,fontSize=fontSize.toIntOrNull()?.coerceIn(8,96)?.sp?:20.sp,color=Color.White)
+     Text("معاينة الخط العربي: موسى ستوديو لتحرير الفيديو",fontFamily=importedFontFamily,fontSize=fontSize.toIntOrNull()?.coerceIn(8,96)?.sp?:20.sp,color=previewSubtitleColor)
      NumField("حجم الخط",fontSize){fontSize=it};NumField("موضع الترجمة (MarginV)",subY){subY=it};NumField("لون الترجمة HEX دون #",subtitleColor){subtitleColor=it};Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=subtitleBold,onCheckedChange={subtitleBold=it});Text("خط عريض")};Text("سيتم حرق ملف الترجمة أثناء التصدير باستخدام الخطوط الموجودة في مجلد fonts.",fontSize=11.sp,color=Color.LightGray)}}
      item{PanelCard("الشعار والصوت"){OutlinedButton(onClick={logoPick.launch(arrayOf("image/*"))},modifier=Modifier.fillMaxWidth()){Text("إضافة شعار")};Text(logoName,color=Color.LightGray,fontSize=11.sp)
      OutlinedButton(onClick={
