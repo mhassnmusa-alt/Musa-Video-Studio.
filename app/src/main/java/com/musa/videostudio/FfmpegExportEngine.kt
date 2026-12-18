@@ -51,7 +51,9 @@ class FfmpegExportEngine(private val context: Context) {
                 val height = profile.height ?: customHeight
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
-                if (profile.parallelParts <= 1) {
+                val hasEdits = trimStartMs > 0L || (trimEndMs > 0L && trimEndMs < duration * 1000.0 - 500.0) ||
+                    aspect != "أصلي" || subtitleText.isNotBlank() || fontUri != null || logoUri != null
+                if (profile.parallelParts <= 1 || hasEdits) {
                     val subtitleFile = if (subtitleText.isNotBlank()) File(context.cacheDir, "allvideo_subtitles_${System.nanoTime()}.srt").apply { writeText(subtitleText) } else null
                     val logoFile = logoUri?.let { uri -> File(context.cacheDir, "allvideo_logo_${System.nanoTime()}.png").also { target ->
                         context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
@@ -85,10 +87,7 @@ class FfmpegExportEngine(private val context: Context) {
                     } else {
                         "-y -ss $startSec -to $endSec -i ${quote(input.path)} -vf \"$filters\" -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
                     }
-                    if (profile.parallelParts > 1 && (trimStartMs > 0L || endSec < duration || aspect != "أصلي" || subtitleFile != null || logoFile != null || fontFile != null)) {
-                        subtitleFile?.delete(); logoFile?.delete(); fontFile?.delete()
-                        throw IllegalArgumentException("التصدير المتوازي غير متاح حاليًا عند تطبيق القص أو الترجمة أو الشعار أو تغيير الإطار. اختر تصديرًا عاديًا لتطبيق التعديلات.")
-                    }
+                    // When edits are active, render them in one FFmpeg pass; parallel mode is reserved for untouched source encoding.
                     FFmpegKit.executeAsync(cmd, { session ->
                         val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
                         if (ok) publishToMovies(output)
