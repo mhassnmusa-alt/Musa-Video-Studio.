@@ -1,7 +1,7 @@
-name: Android APK Build
+name: Musa Studio Standalone Build
 on:
   push:
-    branches: [main, fresh-rebuild]
+    branches: [musa-studio-standalone]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,12 +16,14 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - name: Upload APK
+      - name: Build standalone Android APK
+        run: gradle --no-daemon clean assembleDebug
+      - name: Verify APK exists and is non-empty
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Upload APK test artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Musa-Video-Studio-fresh-rebuild-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: Musa-Studio-Standalone-v2-test
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
