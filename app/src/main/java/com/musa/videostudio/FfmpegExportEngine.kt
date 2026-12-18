@@ -59,8 +59,11 @@ class FfmpegExportEngine(private val context: Context) {
                 if (profile.parallelParts <= 1 || hasEdits) {
                     subtitleFile = if (subtitleText.isNotBlank()) {
                         val normalized = subtitleText.trimStart().removePrefix("\uFEFF")
-                        if (!normalized.contains("-->")) throw IllegalArgumentException("حرق الترجمة يدعم SRT حالياً؛ حوّل الملف إلى SRT أولاً.")
-                        File(context.cacheDir, "allvideo_subtitles_${System.nanoTime()}.srt").apply { writeText(normalized) }
+                        if (!normalized.contains("-->") || normalized.contains("[Events]")) {
+                            throw IllegalArgumentException("حرق الترجمة يدعم SRT وWebVTT حالياً؛ صيغة ASS غير مدعومة بعد.")
+                        }
+                        val srtText = normalized.removePrefix("WEBVTT").trim().replace(Regex("(\\d{2}:\\d{2}:\\d{2})\\.(\\d{3})")) { match -> "${match.groupValues[1]},${match.groupValues[2]}" }
+                        File(context.cacheDir, "allvideo_subtitles_${System.nanoTime()}.srt").apply { writeText(srtText) }
                     } else null
                     logoFile = logoUri?.let { uri ->
                         val mime = context.contentResolver.getType(uri).orEmpty()
