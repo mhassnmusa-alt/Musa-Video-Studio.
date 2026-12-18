@@ -27,6 +27,9 @@ class FfmpegExportEngine(private val context: Context) {
     }
 
     fun exportAv1(source: Uri, profile: Profile, customHeight: Int, customCrf: Int,
+                  trimStartMs: Long = 0L, trimEndMs: Long = 0L, aspect: String = "أصلي",
+                  subtitleText: String = "", subtitleSize: Int = 22, subtitleColor: String = "أبيض",
+                  fontUri: Uri? = null, logoUri: Uri? = null,
                   progress: (Float) -> Unit, complete: (Result) -> Unit) {
         if (!running.compareAndSet(false, true)) {
             complete(Result(false, null, "هناك عملية تصدير قيد التنفيذ.")); return
@@ -49,11 +52,47 @@ class FfmpegExportEngine(private val context: Context) {
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
                 if (profile.parallelParts <= 1) {
-                    val cmd = "-y -i ${quote(input.path)} -vf scale=-2:$height:flags=lanczos -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
+                    val subtitleFile = if (subtitleText.isNotBlank()) File(context.cacheDir, "allvideo_subtitles_${System.nanoTime()}.srt").apply { writeText(subtitleText) } else null
+                    val logoFile = logoUri?.let { uri -> File(context.cacheDir, "allvideo_logo_${System.nanoTime()}.png").also { target ->
+                        context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
+                    } }
+                    val fontFile = fontUri?.let { uri -> File(context.cacheDir, "allvideo_font_${System.nanoTime()}" + (uri.lastPathSegment?.substringAfterLast('.', "")?.let { if (it.isNotBlank()) ".$it" else ".ttf" } ?: ".ttf")).also { target ->
+                        context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
+                    } }
+                    val startSec = trimStartMs.coerceAtLeast(0L) / 1000.0
+                    val endSec = if (trimEndMs > trimStartMs) trimEndMs / 1000.0 else duration
+                    if (startSec >= endSec || endSec > duration + 0.5) throw IllegalArgumentException("نطاق القص غير صالح.")
+                    val aspectFilter = when (aspect) {
+                        "16:9" -> "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2"
+                        "9:16" -> "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2"
+                        "1:1" -> "scale=1080:1080:force_original_aspect_ratio=decrease,pad=1080:1080:(ow-iw)/2:(oh-ih)/2"
+                        "4:3" -> "scale=1440:1080:force_original_aspect_ratio=decrease,pad=1440:1080:(ow-iw)/2:(oh-ih)/2"
+                        "21:9" -> "scale=1920:823:force_original_aspect_ratio=decrease,pad=1920:823:(ow-iw)/2:(oh-ih)/2"
+                        else -> "scale=-2:$height:flags=lanczos"
+                    }
+                    val subtitleFilter = subtitleFile?.let { file ->
+                        val escaped = file.absolutePath.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+                        val fontDir = fontFile?.parentFile?.absolutePath?.replace("\\", "\\\\")?.replace(":", "\\:")
+                        val color = if (subtitleColor == "أصفر") "&H0000FFFF" else "&H00FFFFFF"
+                        "subtitles='$escaped'" + (fontDir?.let { ":fontsdir='$it'" } ?: "") +
+                            ":force_style='FontSize=$subtitleSize,PrimaryColour=$color,Outline=1,Shadow=0'"
+                    }
+                    val filters = listOfNotNull(aspectFilter, subtitleFilter).joinToString(",")
+                    val cmd = if (logoFile != null) {
+                        "-y -ss $startSec -to $endSec -i ${quote(input.path)} -i ${quote(logoFile.path)} " +
+                            "-filter_complex \"[0:v]$filters[base];[1:v]scale=iw*0.18:-1[mark];[base][mark]overlay=W-w-24:H-h-24[v]\" " +
+                            "-map \"[v]\" -map 0:a? -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
+                    } else {
+                        "-y -ss $startSec -to $endSec -i ${quote(input.path)} -vf \"$filters\" -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
+                    }
+                    if (profile.parallelParts > 1 && (trimStartMs > 0L || endSec < duration || aspect != "أصلي" || subtitleFile != null || logoFile != null || fontFile != null)) {
+                        subtitleFile?.delete(); logoFile?.delete(); fontFile?.delete()
+                        throw IllegalArgumentException("التصدير المتوازي غير متاح حاليًا عند تطبيق القص أو الترجمة أو الشعار أو تغيير الإطار. اختر تصديرًا عاديًا لتطبيق التعديلات.")
+                    }
                     FFmpegKit.executeAsync(cmd, { session ->
                         val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
                         if (ok) publishToMovies(output)
-                        input.delete(); running.set(false)
+                        input.delete(); subtitleFile?.delete(); logoFile?.delete(); fontFile?.delete(); running.set(false)
                         complete(Result(ok, if (ok) output else null, if (ok) "اكتمل تصدير AV1" else "فشل FFmpeg: ${session.failStackTrace ?: session.output.orEmpty().takeLast(1200)}"))
                     }, { }, { stats: Statistics ->
                         progress((stats.time.toFloat() / (duration.toFloat() * 1000f)).coerceIn(0f, 0.99f))
