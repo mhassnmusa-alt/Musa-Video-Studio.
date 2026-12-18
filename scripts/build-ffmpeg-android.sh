@@ -58,7 +58,7 @@ cd "$WORK/FFmpeg"
   --extra-ldflags="-L$PREFIX/lib" \
   --extra-libs="-lc++_static -lm -ldl -llog"
 
-grep -q '^#define CONFIG_LIBSVTAV1_ENCODER 1' config.h
+grep -q '^#define CONFIG_LIBSVTAV1_ENCODER 1' config_components.h
 make -j2
 make install
 
