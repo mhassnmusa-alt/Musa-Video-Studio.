@@ -34,7 +34,7 @@ object LogoBackgroundRemover {
             return sqrt((r*r + g*g + b*b).toDouble())
         }
         fun add(i: Int) {
-            if (i !in pixels.indices || seen[i] || distance(pixels[i]) > tolerance) return
+            if (i !in pixels.indices || seen[i] || distance(pixels[i]) > tolerance + feather) return
             seen[i] = true
             queue.addLast(i)
         }
