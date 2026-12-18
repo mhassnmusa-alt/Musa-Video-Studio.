@@ -65,6 +65,7 @@ fun AllVideoStudioApp() {
     var effect by remember { mutableStateOf("أصلي") }
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
     var transition by remember { mutableStateOf("بدون") }
+    var rotation by remember { mutableIntStateOf(0) }
     var tool by remember { mutableStateOf("قص") }
     var status by remember { mutableStateOf("أنشئ مشروعاً ثم استورد فيديو للبدء") }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -293,7 +294,7 @@ fun AllVideoStudioApp() {
                 }
 
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("قص", "تقسيم", "نسبة الشاشة", "السرعة", "مؤثرات", "ترجمة", "الخطوط", "الشعار", "انتقالات", "صوت").forEach { label ->
+                    listOf("قص", "تقسيم", "نسبة الشاشة", "تدوير", "السرعة", "مؤثرات", "ترجمة", "الخطوط", "الشعار", "انتقالات", "صوت").forEach { label ->
                         FilterChip(selected = tool == label, onClick = { tool = label }, label = { Text(label) })
                     }
                 }
@@ -335,6 +336,15 @@ fun AllVideoStudioApp() {
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf("أصلي", "16:9", "9:16", "1:1", "4:3", "21:9").forEach { r -> FilterChip(selected = aspect == r, onClick = { aspect = r }, label = { Text(r) }) }
                                 }
+                            }
+                            "تدوير" -> {
+                                Text("تدوير الفيديو", fontWeight = FontWeight.Bold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(0, 90, 180, 270).forEach { angle ->
+                                        FilterChip(selected = rotation == angle, onClick = { rotation = angle }, label = { Text("${angle}°") })
+                                    }
+                                }
+                                Text("يُنفّذ التدوير فعلياً داخل سلسلة الفلاتر عند التصدير.", color = Color.LightGray, fontSize = 10.sp)
                             }
                             "السرعة" -> {
                                 Text("سرعة الفيديو والصوت: ${"%.2f".format(playbackSpeed)}x", fontWeight = FontWeight.Bold)
@@ -436,7 +446,7 @@ fun AllVideoStudioApp() {
                             videoUri!!, profile, height, crf,
                             trimStartMs = trimStart, trimEndMs = trimEnd, aspect = aspect,
                             subtitleText = subtitleText, subtitleSize = subtitleSize.toInt(), subtitleColor = subtitleColor,
-                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition,
+                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition, rotation = rotation,
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
                                 exportBusy = false
