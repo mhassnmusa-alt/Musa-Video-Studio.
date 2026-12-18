@@ -141,8 +141,10 @@ object FfmpegEngine {
             val width = even((height * ratio).toInt())
             val size = width.toString() + ":" + height
             if (s.canvasFit == CanvasFit.FIT)
-                listOf("scale=" + size + ":force_original_aspect_ratio=decrease:flags=lanczos", "pad=" + size + ":(ow-iw)/2:(oh-ih)/2")
-            else listOf("scale=" + size + ":force_original_aspect_ratio=increase:flags=lanczos", "crop=" + size)
+                listOf("scale=" + size + ":force_original_aspect_ratio=decrease:flags=lanczos",
+                    "pad=" + size + ":(ow-iw)*" + s.cropXPercent + "/100:(oh-ih)*" + s.cropYPercent + "/100")
+            else listOf("scale=" + size + ":force_original_aspect_ratio=increase:flags=lanczos",
+                "crop=" + size + ":(iw-ow)*" + s.cropXPercent + "/100:(ih-oh)*" + s.cropYPercent + "/100")
         }
         val subtitleFilter = s.subtitleFile?.takeIf { it.isFile }?.let { file ->
             val fonts = s.fontsDirectory?.takeIf { it.isDirectory }?.let { ":fontsdir='" + escapeFilterPath(it.absolutePath) + "'" }.orEmpty()
@@ -257,6 +259,7 @@ object FfmpegEngine {
         require(s.subtitleColor.matches(Regex("[0-9A-Fa-f]{6}"))) { "لون الترجمة يجب أن يكون ست خانات HEX." }
         require(s.logoSizePercent in 1..100 && s.logoXPercent in 0..100 && s.logoYPercent in 0..100) { "موضع أو حجم الشعار غير صالح." }
         require(s.logoOpacity in 0f..1f && s.addedAudioVolume in 0f..3f && s.sourceAudioVolume in 0f..3f) { "مستوى الصوت أو شفافية الشعار غير صالح." }
+        require(s.cropXPercent in 0..100 && s.cropYPercent in 0..100) { "موضع الاقتصاص غير صالح." }
         require(s.transitionDurationMs in 0L..10_000L) { "مدة الانتقال غير صالحة." }
         s.subtitleFile?.let { require(it.isFile) { "ملف الترجمة غير موجود." } }
         s.logoFile?.let { require(it.isFile) { "ملف الشعار غير موجود." } }
@@ -284,10 +287,10 @@ object FfmpegEngine {
             val canvas = "${width}:$height"
             if (s.canvasFit == CanvasFit.FIT) {
                 filters += "scale=$canvas:force_original_aspect_ratio=decrease:flags=lanczos"
-                filters += "pad=$canvas:(ow-iw)/2:(oh-ih)/2"
+                filters += "pad=$canvas:(ow-iw)*${s.cropXPercent}/100:(oh-ih)*${s.cropYPercent}/100"
             } else {
                 filters += "scale=$canvas:force_original_aspect_ratio=increase:flags=lanczos"
-                filters += "crop=$canvas"
+                filters += "crop=$canvas:(iw-ow)*${s.cropXPercent}/100:(ih-oh)*${s.cropYPercent}/100"
             }
         }
         s.subtitleFile?.takeIf { it.isFile }?.let { file ->
