@@ -134,8 +134,7 @@ object FfmpegEngine {
         val musicIndex = if (hasLogo) 2 else 1
         if (hasLogo) { if (s.logoFile!!.extension.equals("gif", true)) args += listOf("-stream_loop", "-1", "-i", s.logoFile.absolutePath) else args += listOf("-loop", "1", "-i", s.logoFile.absolutePath) }
         if (hasMusic) {
-            if (!hasOriginalAudio) args += listOf("-stream_loop", "-1")
-            args += listOf("-i", s.audioFile!!.absolutePath)
+            args += listOf("-stream_loop", "-1", "-i", s.audioFile!!.absolutePath)
         }
         val ratio = s.canvasRatio.ratio
         val canvasFilters = if (ratio == null) listOf("scale=-2:" + height + ":flags=lanczos") else {
@@ -261,7 +260,7 @@ object FfmpegEngine {
         args += listOf("-i", input.absolutePath)
         if (s.logoFile?.isFile == true) { if (s.logoFile.extension.equals("gif", true)) args += listOf("-stream_loop", "-1", "-i", s.logoFile.absolutePath) else args += listOf("-loop", "1", "-i", s.logoFile.absolutePath) }
         val audioIndex = if (s.logoFile?.isFile == true) 2 else 1
-        if (s.audioFile?.isFile == true) { if (!hasAudio(exe, input)) args += listOf("-stream_loop", "-1"); args += listOf("-i", s.audioFile.absolutePath) }
+        if (s.audioFile?.isFile == true) { args += listOf("-stream_loop", "-1", "-i", s.audioFile.absolutePath) }
         if (s.trimEndMs != null) args += listOf("-t", seconds(durationMs))
 
         val filters = mutableListOf<String>()
