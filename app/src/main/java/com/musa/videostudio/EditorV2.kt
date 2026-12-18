@@ -66,6 +66,8 @@ fun AllVideoStudioApp() {
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
     var transition by remember { mutableStateOf("بدون") }
     var rotation by remember { mutableIntStateOf(0) }
+    var flipHorizontal by remember { mutableStateOf(false) }
+    var flipVertical by remember { mutableStateOf(false) }
     var audioVolume by remember { mutableFloatStateOf(1f) }
     var tool by remember { mutableStateOf("قص") }
     var status by remember { mutableStateOf("أنشئ مشروعاً ثم استورد فيديو للبدء") }
@@ -345,7 +347,11 @@ fun AllVideoStudioApp() {
                                         FilterChip(selected = rotation == angle, onClick = { rotation = angle }, label = { Text("${angle}°") })
                                     }
                                 }
-                                Text("يُنفّذ التدوير فعلياً داخل سلسلة الفلاتر عند التصدير.", color = Color.LightGray, fontSize = 10.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(selected = flipHorizontal, onClick = { flipHorizontal = !flipHorizontal }, label = { Text("قلب أفقي") })
+                                    FilterChip(selected = flipVertical, onClick = { flipVertical = !flipVertical }, label = { Text("قلب عمودي") })
+                                }
+                                Text("يُنفّذ التدوير والقلب فعلياً داخل سلسلة الفلاتر عند التصدير.", color = Color.LightGray, fontSize = 10.sp)
                             }
                             "السرعة" -> {
                                 Text("سرعة الفيديو والصوت: ${"%.2f".format(playbackSpeed)}x", fontWeight = FontWeight.Bold)
@@ -456,7 +462,7 @@ fun AllVideoStudioApp() {
                             videoUri!!, profile, height, crf,
                             trimStartMs = trimStart, trimEndMs = trimEnd, aspect = aspect,
                             subtitleText = subtitleText, subtitleSize = subtitleSize.toInt(), subtitleColor = subtitleColor,
-                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition, rotation = rotation, volume = audioVolume,
+                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition, rotation = rotation, flipHorizontal = flipHorizontal, flipVertical = flipVertical, volume = audioVolume,
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
                                 exportBusy = false
