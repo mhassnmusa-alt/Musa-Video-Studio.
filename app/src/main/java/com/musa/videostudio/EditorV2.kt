@@ -168,6 +168,8 @@ fun AllVideoStudioApp() {
                                 if (projectName.isNotBlank()) {
                                     projectNames = (projectNames + projectName).distinct()
                                     prefs.edit().putStringSet("projects", projectNames.toSet()).apply()
+                                    project = projectStore.list().firstOrNull { it.name == projectName } ?: VideoProject(name = projectName)
+                                    projectStore.save(project)
                                     inEditor = true
                                 }
                             }, modifier = Modifier.fillMaxWidth()) { Text("إنشاء / فتح المشروع") }
@@ -176,7 +178,12 @@ fun AllVideoStudioApp() {
                 }
                 item { Text("قائمة المشاريع", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                 items(projectNames) { name ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E)), onClick = { projectName = name; inEditor = true }) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E)), onClick = {
+                        projectName = name
+                        project = projectStore.list().firstOrNull { it.name == name } ?: VideoProject(name = name)
+                        projectStore.save(project)
+                        inEditor = true
+                    }) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(name)
                             Text("فتح ←", color = Color(0xFF9AAEFF))
@@ -196,7 +203,13 @@ fun AllVideoStudioApp() {
                         Text("محرر الفيديو", fontSize = 11.sp, color = Color.LightGray)
                     } },
                     navigationIcon = { TextButton(onClick = { inEditor = false }) { Text("المشاريع") } },
-                    actions = { Button(onClick = { showExport = true }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("تصدير") } },
+                    actions = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { projectStore.undo(project)?.let { project = it; projectStore.save(it); status = "تم التراجع" } }) { Text("↶") }
+                            TextButton(onClick = { projectStore.redo(project)?.let { project = it; projectStore.save(it); status = "تمت الإعادة" } }) { Text("↷") }
+                            Button(onClick = { showExport = true }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("تصدير") }
+                        }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF080D19))
                 )
             }
