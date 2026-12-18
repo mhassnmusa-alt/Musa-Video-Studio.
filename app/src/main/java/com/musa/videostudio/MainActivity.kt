@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -42,7 +43,7 @@ class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{StudioApp()}}
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable private fun StudioApp(){
  val ctx=LocalContext.current
  val projectStore=remember(ctx){ProjectStore(ctx)}
@@ -92,6 +93,7 @@ class MainActivity:ComponentActivity(){
  var encoder by remember{mutableStateOf("جارٍ فحص FFmpeg…")}
  var running by remember{mutableStateOf(false)}
  var exportProgress by remember{mutableFloatStateOf(0f)}
+ var playhead by remember{mutableLongStateOf(0L)}
  var projectName by remember{mutableStateOf("مشروع جديد")}
  val logoBitmap=remember(logoFile){logoFile?.let{runCatching{BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap()}.getOrNull()}}
  val projects=remember(projectStore){mutableStateListOf<Pair<String,String>>().apply{addAll(projectStore.list())}}
@@ -129,6 +131,7 @@ class MainActivity:ComponentActivity(){
  val audioPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{val dir=File(ctx.filesDir,"audio").apply{mkdirs()};val ext=(u.lastPathSegment?:"audio.m4a").substringAfterLast(".","m4a").replace(Regex("[^A-Za-z0-9]"),"").ifBlank{"m4a"};val f=File(dir,"music_$projectId.$ext");ctx.contentResolver.openInputStream(u)?.use{input->FileOutputStream(f).use{input.copyTo(it)}};audioFile=f;audioName=f.name;status="تم استيراد الصوت وتجهيزه للتصدير"}.onFailure{status="تعذر استيراد الصوت: ${it.message}"}}
  val savePick=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")){u->val out=File(ctx.cacheDir,"musa_export.mp4");if(u!=null&&out.exists())runCatching{ctx.contentResolver.openOutputStream(u)?.use{o->out.inputStream().use{it.copyTo(o)}};status="تم حفظ الفيديو"}.onFailure{status="تعذر حفظ الناتج"}}
  LaunchedEffect(Unit){FfmpegEngine.checkSvtAv1(ctx){_,msg->encoder=msg}}
+ LaunchedEffect(player){while(true){playhead=player.currentPosition.coerceAtLeast(0L);delay(100)}}
  LaunchedEffect(videoUri){if(videoUri!=null){repeat(80){if(player.duration>0L){if(timelineClips.isEmpty()){timelineClips=listOf(TimelineClip("main-video",source?.absolutePath.orEmpty(),0,0L,player.duration,0L,player.duration,"video"));selectedClipId="main-video"};return@LaunchedEffect};delay(250)}}}
  MaterialTheme(colorScheme=darkColorScheme(primary=ACCENT,background=BG,surface=PANEL)){
   CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl){
@@ -144,7 +147,7 @@ class MainActivity:ComponentActivity(){
       Box(Modifier.width(previewWidth).height(previewHeight).align(Alignment.Center)){
        AndroidView(modifier=Modifier.fillMaxSize(),factory={context->PlayerView(context).also{view->view.player=player;view.useController=true;view.resizeMode=if(canvasFit==CanvasFit.FILL)AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT}},update={it.player=player;it.resizeMode=if(canvasFit==CanvasFit.FILL)AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT})
        if(logoBitmap!=null){val w=previewWidth*((logoSize.toFloatOrNull()?:18f).coerceIn(1f,100f)/100f);Image(bitmap=logoBitmap,contentDescription="شعار المعاينة",contentScale=ContentScale.Fit,alpha=logoOpacity,modifier=Modifier.width(w).offset(x=(previewWidth-w)*((logoX.toFloatOrNull()?:90f).coerceIn(0f,100f)/100f),y=previewHeight*((logoY.toFloatOrNull()?:8f).coerceIn(0f,100f)/100f)))}
-       val currentCue=subtitleCues.firstOrNull{player.currentPosition>=it.startMs&&player.currentPosition<=it.endMs}
+       val currentCue=subtitleCues.firstOrNull{playhead>=it.startMs&&playhead<=it.endMs}
        if(currentCue!=null)Text(currentCue.text,color=Color.White,fontSize=(fontSize.toIntOrNull()?:42).coerceIn(8,96).sp,fontWeight=if(subtitleBold)FontWeight.Bold else FontWeight.Normal,modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=(subY.toIntOrNull()?:70).coerceIn(0,300).dp))
       }
      };Text(source?.name?: "لا يوجد ملف مصدر",color=Color.LightGray,fontSize=11.sp);Text("المؤثر المختار: ${videoEffect.label} • يظهر تطبيقه النهائي بعد التصدير",fontSize=10.sp,color=Color.LightGray)}}
@@ -182,7 +185,7 @@ class MainActivity:ComponentActivity(){
       }
       Text("المقاطع ستُرتّب وتُدمج أثناء التصدير. حذف المقطع لا يحذف الملف الأصلي.",fontSize=10.sp,color=Color.LightGray)
      }}
-     item{PanelCard("المخطط الزمني والقص"){Text("موضع التشغيل: ${player.currentPosition.coerceAtLeast(0L)} ms",color=ACCENT,fontSize=11.sp);LinearProgressIndicator(progress={if(player.duration>0)(player.currentPosition.toFloat()/player.duration).coerceIn(0f,1f) else 0f},modifier=Modifier.fillMaxWidth());Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={player.seekTo(0)},enabled=videoUri!=null){Text("البداية")};Button(onClick={if(player.isPlaying)player.pause() else player.play()},enabled=videoUri!=null){Text("تشغيل / إيقاف")}};NumField("بداية القص بالمللي ثانية",trimStart){trimStart=it};NumField("نهاية القص بالمللي ثانية (اتركها فارغة للنهاية)",trimEnd){trimEnd=it};Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={trimStart=player.currentPosition.coerceAtLeast(0L).toString()},enabled=videoUri!=null){Text("تحديد بداية من الموضع الحالي")};OutlinedButton(onClick={trimEnd=player.currentPosition.coerceAtLeast(0L).toString()},enabled=videoUri!=null){Text("تحديد نهاية من الموضع الحالي")}};Text("سيُطبّق نطاق القص عند التصدير مع بقاء الملف الأصلي دون تغيير.",fontSize=11.sp,color=Color.LightGray)}}
+     item{PanelCard("المخطط الزمني والقص"){Text("موضع التشغيل: ${playhead} ms",color=ACCENT,fontSize=11.sp);LinearProgressIndicator(progress={if(player.duration>0)(player.currentPosition.toFloat()/player.duration).coerceIn(0f,1f) else 0f},modifier=Modifier.fillMaxWidth());Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={player.seekTo(0)},enabled=videoUri!=null){Text("البداية")};Button(onClick={if(player.isPlaying)player.pause() else player.play()},enabled=videoUri!=null){Text("تشغيل / إيقاف")}};NumField("بداية القص بالمللي ثانية",trimStart){trimStart=it};NumField("نهاية القص بالمللي ثانية (اتركها فارغة للنهاية)",trimEnd){trimEnd=it};Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={trimStart=player.currentPosition.coerceAtLeast(0L).toString()},enabled=videoUri!=null){Text("تحديد بداية من الموضع الحالي")};OutlinedButton(onClick={trimEnd=player.currentPosition.coerceAtLeast(0L).toString()},enabled=videoUri!=null){Text("تحديد نهاية من الموضع الحالي")}};Text("سيُطبّق نطاق القص عند التصدير مع بقاء الملف الأصلي دون تغيير.",fontSize=11.sp,color=Color.LightGray)}}
      item{PanelCard("الترجمة والخطوط"){Button(onClick={subPick.launch(arrayOf("text/*","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("استيراد SRT / ASS / VTT")};Text(subtitleName,color=Color.LightGray,fontSize=11.sp)
      Text("مقاطع الترجمة المكتشفة: ${subtitleCues.size}",color=ACCENT,fontSize=12.sp);OutlinedButton(onClick={val start=player.currentPosition.coerceAtLeast(0L);val cue=SubtitleCue(start,start+2000L,"نص جديد");subtitleCues=subtitleCues+cue;selectedCueIndex=subtitleCues.lastIndex;cueText=cue.text;cueStart=cue.startMs.toString();cueEnd=cue.endMs.toString()},enabled=videoUri!=null){Text("إضافة مقطع ترجمة عند موضع التشغيل")}
      subtitleCues.forEachIndexed{index,cue->OutlinedButton(onClick={selectedCueIndex=index;cueText=cue.text;cueStart=cue.startMs.toString();cueEnd=cue.endMs.toString()},modifier=Modifier.fillMaxWidth()){Text("${index+1}. ${cue.startMs}–${cue.endMs} ms  ${cue.text.take(75)}",fontSize=10.sp)}}
