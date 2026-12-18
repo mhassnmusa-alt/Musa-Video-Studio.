@@ -64,6 +64,7 @@ fun AllVideoStudioApp() {
     var aspect by remember { mutableStateOf("أصلي") }
     var effect by remember { mutableStateOf("أصلي") }
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
+    var transition by remember { mutableStateOf("بدون") }
     var tool by remember { mutableStateOf("قص") }
     var status by remember { mutableStateOf("أنشئ مشروعاً ثم استورد فيديو للبدء") }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -378,7 +379,13 @@ fun AllVideoStudioApp() {
                                 Text(logoUri?.lastPathSegment ?: "لم يتم اختيار شعار", color = Color.LightGray, fontSize = 11.sp)
                                 Text("استخدم PNG شفافاً للحفاظ على الحواف. إزالة الخلفية تلقائياً غير مفعّلة بعد لتجنب إتلاف تفاصيل الشعار.", fontSize = 10.sp, color = Color.LightGray)
                             }
-                            "انتقالات" -> Text("مكتبة الانتقالات والمؤثرات ستُربط بمحرك التركيب. لا يتم تطبيق انتقال وهمي على الفيديو حالياً.", color = Color.LightGray)
+                            "انتقالات" -> {
+                                Text("تأثيرات دخول وخروج المقطع", fontWeight = FontWeight.Bold)
+                                listOf("بدون", "تلاشي للداخل", "تلاشي للخارج", "تلاشي للداخل والخارج").forEach { name ->
+                                    FilterChip(selected = transition == name, onClick = { transition = name }, label = { Text(name) })
+                                }
+                                Text("تُطبّق تأثيرات التلاشي على الفيديو والصوت عند التصدير. الانتقالات بين مقطعين مختلفين تحتاج محرك تركيب متعدد المقاطع.", color = Color.LightGray, fontSize = 10.sp)
+                            }
                             "صوت" -> Text("إضافة مسارات الصوت والتحكم بمستوياتها ضمن مرحلة محرّك التصدير.", color = Color.LightGray)
                         }
                     }
@@ -429,7 +436,7 @@ fun AllVideoStudioApp() {
                             videoUri!!, profile, height, crf,
                             trimStartMs = trimStart, trimEndMs = trimEnd, aspect = aspect,
                             subtitleText = subtitleText, subtitleSize = subtitleSize.toInt(), subtitleColor = subtitleColor,
-                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed,
+                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition,
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
                                 exportBusy = false
