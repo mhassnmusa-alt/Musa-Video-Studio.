@@ -29,7 +29,7 @@ class FfmpegExportEngine(private val context: Context) {
     fun exportAv1(source: Uri, profile: Profile, customHeight: Int, customCrf: Int,
                   trimStartMs: Long = 0L, trimEndMs: Long = 0L, aspect: String = "أصلي",
                   subtitleText: String = "", subtitleSize: Int = 22, subtitleColor: String = "أبيض",
-                  fontUri: Uri? = null, logoUri: Uri? = null, effect: String = "أصلي",
+                  fontUri: Uri? = null, logoUri: Uri? = null, effect: String = "أصلي", speed: Float = 1f,
                   progress: (Float) -> Unit, complete: (Result) -> Unit) {
         if (!running.compareAndSet(false, true)) {
             complete(Result(false, null, "هناك عملية تصدير قيد التنفيذ.")); return
@@ -55,7 +55,7 @@ class FfmpegExportEngine(private val context: Context) {
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
                 val hasEdits = trimStartMs > 0L || (trimEndMs > 0L && trimEndMs < duration * 1000.0 - 500.0) ||
-                    aspect != "أصلي" || effect != "أصلي" || subtitleText.isNotBlank() || fontUri != null || logoUri != null
+                    aspect != "أصلي" || effect != "أصلي" || speed != 1f || subtitleText.isNotBlank() || fontUri != null || logoUri != null
                 if (profile.parallelParts <= 1 || hasEdits) {
                     subtitleFile = if (subtitleText.isNotBlank()) {
                         val normalized = subtitleText.trimStart().removePrefix("\uFEFF")
@@ -102,8 +102,10 @@ class FfmpegExportEngine(private val context: Context) {
                         "subtitles='$escaped'" + (fontDir?.let { ":fontsdir='$it'" } ?: "") +
                             ":force_style='FontSize=$subtitleSize,PrimaryColour=$color\\,Outline=1\\,Shadow=0'"
                     }
-                    val filters = listOfNotNull(aspectFilter, effectFilter, subtitleFilter).joinToString(",")
-                    val clipDuration = endSec - startSec
+                    val speedFilter = if (speed != 1f) "setpts=PTS/$speed" else null
+                    val filters = listOfNotNull(aspectFilter, effectFilter, subtitleFilter, speedFilter).joinToString(",")
+                    val clipDuration = (endSec - startSec) / speed.coerceIn(0.5f, 2f)
+                    val audioSpeed = if (speed != 1f) "-af atempo=$speed " else ""
                     val cmd = if (logoFile != null) {
                         "-y -ss $startSec -i ${quote(input.path)} -i ${quote(logoFile.path)} -t $clipDuration " +
                             "-filter_complex \"[0:v]$filters[base];[1:v]scale=iw*0.18:-1[mark];[base][mark]overlay=W-w-24:H-h-24[v]\" " +
