@@ -15,9 +15,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Install Android NDK
-        run: sdkmanager "ndk;27.2.12479018"
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "ndk;27.2.12479018"
       - name: Build and bundle FFmpeg with SVT-AV1 for Android arm64
         run: bash scripts/build-ffmpeg-android.sh
       - name: Verify bundled native encoder
