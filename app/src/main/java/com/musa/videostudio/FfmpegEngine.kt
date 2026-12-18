@@ -207,6 +207,7 @@ object FfmpegEngine {
             effect?.let { filters += it }
             filters += "fps=30"
             filters += "format=yuv420p"
+            filters += "setsar=1"
             graph += "[vin" + index + "]" + filters.joinToString(",") + "[v" + index + "]"
             videoLabels += "[v" + index + "]"
             if (hasOriginalAudio) {
