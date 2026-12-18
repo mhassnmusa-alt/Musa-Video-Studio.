@@ -239,7 +239,7 @@ class MainActivity:ComponentActivity(){
        Card(colors=CardDefaults.cardColors(containerColor=if(clip.id==selectedClipId)Color(0xFF293B59) else Color(0xFF101722)),modifier=Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
          Column(Modifier.weight(1f)){Text("مقطع ${index+1}",fontWeight=FontWeight.Bold);Text("${clip.sourceInMs} – ${clip.sourceOutMs} ms",fontSize=10.sp,color=Color.LightGray)}
-         RadioButton(selected=clip.id==selectedClipId,onClick={val file=File(clip.sourceUri);if(file.isFile){selectedClipId=clip.id;source=file;videoUri=Uri.fromFile(file)}else status="ملف هذا المقطع غير موجود داخل مساحة المشروع"})
+         RadioButton(selected=clip.id==selectedClipId,onClick={val file=File(clip.sourceUri);if(file.isFile){selectedClipId=clip.id;if(source?.absolutePath==file.absolutePath)player.seekTo(clip.sourceInMs)else{source=file;videoUri=Uri.fromFile(file)}}else status="ملف هذا المقطع غير موجود داخل مساحة المشروع"})
         }
        }
       }
