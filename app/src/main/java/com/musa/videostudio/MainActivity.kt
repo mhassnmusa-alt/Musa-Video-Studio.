@@ -63,7 +63,7 @@ class MainActivity:ComponentActivity(){
  var status by remember{mutableStateOf("اختر فيديو للبدء")}
  var encoder by remember{mutableStateOf("جارٍ فحص FFmpeg…")}
  var running by remember{mutableStateOf(false)}
- var elapsed by remember{mutableLongStateOf(0L)}
+ var exportProgress by remember{mutableFloatStateOf(0f)}
  var projectName by remember{mutableStateOf("مشروع جديد")}
  val projects=remember(projectStore){mutableStateListOf<Pair<String,String>>().apply{addAll(projectStore.list())}}
  fun refreshProjects(){projects.clear();projects.addAll(projectStore.list())}
@@ -133,10 +133,10 @@ class MainActivity:ComponentActivity(){
      item{PanelCard("تصدير AV1 المضغوط"){ExportMode.values().forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=mode==m,onClick={mode=m});Text(m.label,fontSize=12.sp)}};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(height,{height=it},label={Text("الدقة")},modifier=Modifier.weight(1f),singleLine=true);OutlinedTextField(crf,{crf=it},label={Text("CRF")},modifier=Modifier.weight(1f),singleLine=true)};Text(encoder,color=Color(0xFFFFCC80),fontSize=11.sp);Button(onClick={
       val src=source;val h=height.toIntOrNull();val c=crf.toIntOrNull()
       if(src==null)status="استورد فيديو أولاً" else if(h==null||h !in 144..4320||c==null||c !in 0..63)status="قيمة الدقة أو CRF غير صحيحة" else{
-       running=true;status="التحقق من مرمّز SVT-AV1…";val out=File(ctx.cacheDir,"musa_export.mp4")
-       FfmpegEngine.checkSvtAv1(ctx){ok,msg->encoder=msg;if(!ok){running=false;status=msg}else FfmpegEngine.export(ctx,src,out,mode,h,c,{t->elapsed=t},{success,result->running=false;status=result;if(success)savePick.launch("MusaVideoStudio.mp4")})}
+       running=true;exportProgress=0f;status="التحقق من مرمّز SVT-AV1…";val out=File(ctx.cacheDir,"musa_export.mp4")
+       FfmpegEngine.checkSvtAv1(ctx){ok,msg->encoder=msg;if(!ok){running=false;status=msg}else FfmpegEngine.export(ctx,src,out,mode,h,c,{fraction->exportProgress=fraction},{success,result->running=false;if(success)exportProgress=1f;status=result;if(success)savePick.launch("MusaVideoStudio.mp4")})}
       }
-     },enabled=!running,modifier=Modifier.fillMaxWidth()){Text("ابدأ تصدير AV1")};if(running){Text("الوقت المنقضي: ${elapsed/1000} ثانية",color=Color.LightGray);OutlinedButton(onClick={FfmpegEngine.cancel();running=false;status="تم طلب الإلغاء"},modifier=Modifier.fillMaxWidth()){Text("إلغاء")}}}}
+     },enabled=!running,modifier=Modifier.fillMaxWidth()){Text("ابدأ تصدير AV1")};if(running || exportProgress>0f){Column(verticalArrangement=Arrangement.spacedBy(6.dp)){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(if(running)"جارٍ التصدير" else if(exportProgress>=1f)"اكتمل التصدير" else "آخر عملية تصدير",color=Color.White,fontSize=12.sp);Text("${(exportProgress*100).toInt()}%",color=Color(0xFF42A5F5),fontWeight=FontWeight.Bold)};LinearProgressIndicator(progress={exportProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(8.dp),color=Color(0xFF2196F3),trackColor=Color(0xFF26384D),strokeCap= androidx.compose.ui.graphics.StrokeCap.Round)}};if(running){OutlinedButton(onClick={FfmpegEngine.cancel();running=false;status="تم طلب الإلغاء"},modifier=Modifier.fillMaxWidth()){Text("إلغاء")}}}}
      item{Text(status,color=Color.LightGray,fontSize=12.sp)}
     }
    }
