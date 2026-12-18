@@ -116,7 +116,7 @@ class MainActivity:ComponentActivity(){
  }.onFailure{status="تعذر تثبيت الخط: ${it.message}"}}
  val logoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
   val dir=File(ctx.filesDir,"logos").apply{mkdirs()}
-  val ext=(u.lastPathSegment?: "logo.png").substringAfterLast('.', "png").lowercase().let{if(it in listOf("png","jpg","jpeg","webp"))it else "png"}
+  val ext=(u.lastPathSegment?: "logo.png").substringAfterLast('.', "png").lowercase().let{if(it in listOf("png","jpg","jpeg","webp","gif"))it else "png"}
   val f=File(dir,"logo_original.$ext")
   ctx.contentResolver.openInputStream(u)?.use{input->FileOutputStream(f).use{input.copyTo(it)}}
   logoFile=f;logoName=f.name;status="تم استيراد الشعار وحفظ نسخة داخل التطبيق"
