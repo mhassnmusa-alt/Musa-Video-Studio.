@@ -93,6 +93,9 @@ object FfmpegEngine {
                         val segmentEnd = minOf(segment.endMs, settings.trimEndMs ?: durationMs)
                         if (segmentEnd > segmentStart) RenderSegment(segmentStart, segmentEnd) else null
                     }
+                    if (settings.timelineSegments.isNotEmpty()) {
+                        require(timeline.isNotEmpty()) { "لا توجد مقاطع صالحة للتصدير بعد تطبيق القص." }
+                    }
                     val renderDuration: Long
                     val args: List<String>
                     if (timeline.isNotEmpty()) {
@@ -102,6 +105,7 @@ object FfmpegEngine {
                         if (transitionCount > 0) require(timeline.all { it.endMs - it.startMs > settings.transitionDurationMs }) { "مدة الانتقال يجب أن تكون أقصر من كل مقطع." }
                         renderDuration = rawDuration - transitionCount * settings.transitionDurationMs
                         require(renderDuration > 0L) { "المخطط الزمني فارغ أو مدة الانتقال طويلة." }
+                        require(settings.fadeInMs <= renderDuration && settings.fadeOutMs <= renderDuration) { "مدة التلاشي يجب ألا تتجاوز مدة المخطط الزمني." }
                         args = buildTimelineArgs(exe, input, output, height, crf, settings, timeline, renderDuration)
                     } else {
                         val start = settings.trimStartMs.coerceAtLeast(0L)
@@ -261,6 +265,7 @@ object FfmpegEngine {
         require(s.logoOpacity in 0f..1f && s.addedAudioVolume in 0f..3f && s.sourceAudioVolume in 0f..3f) { "مستوى الصوت أو شفافية الشعار غير صالح." }
         require(s.cropXPercent in 0..100 && s.cropYPercent in 0..100) { "موضع الاقتصاص غير صالح." }
         require(s.transitionDurationMs in 0L..10_000L) { "مدة الانتقال غير صالحة." }
+        require(s.fadeInMs >= 0L && s.fadeOutMs >= 0L) { "مدة التلاشي لا يمكن أن تكون سالبة." }
         s.subtitleFile?.let { require(it.isFile) { "ملف الترجمة غير موجود." } }
         s.logoFile?.let { require(it.isFile) { "ملف الشعار غير موجود." } }
         s.audioFile?.let { require(it.isFile) { "ملف الصوت غير موجود." } }
