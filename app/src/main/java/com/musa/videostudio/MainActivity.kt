@@ -109,6 +109,7 @@ class MainActivity:ComponentActivity(){
  val previewSubtitleColor=remember(subtitleColor){runCatching{Color(android.graphics.Color.parseColor("#$subtitleColor"))}.getOrDefault(Color.White)}
  val projects=remember(projectStore){mutableStateListOf<Pair<String,String>>().apply{addAll(projectStore.list())}}
  fun refreshProjects(){projects.clear();projects.addAll(projectStore.list())}
+ fun reflowClips(items:List<TimelineClip>):List<TimelineClip>{var cursor=0L;return items.map{clip->val length=(clip.sourceOutMs-clip.sourceInMs).coerceAtLeast(0L);clip.copy(startMs=cursor,endMs=cursor+length).also{cursor+=length}}}
  val player=remember(videoUri){ExoPlayer.Builder(ctx).build().apply{videoUri?.let{setMediaItem(MediaItem.fromUri(it));prepare()};playWhenReady=false}}
  DisposableEffect(player){onDispose{player.release()}}
  val videoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->
@@ -150,8 +151,9 @@ class MainActivity:ComponentActivity(){
      if(source!=null&&firstDuration>0L)listOf(TimelineClip("main-video",source!!.absolutePath,0,0L,firstDuration,0L,firstDuration,"video")) else emptyList()
     }
     if(existing.isEmpty())status="انتظر حتى تكتمل معاينة الفيديو الأول ثم أضف فيديو آخر" else{
-     val start=existing.last().endMs
-     timelineClips=existing+TimelineClip(id,f.absolutePath,0,start,start+duration,0L,duration,"video")
+     val ordered=reflowClips(existing)
+     val start=ordered.lastOrNull()?.endMs?:0L
+     timelineClips=ordered+TimelineClip(id,f.absolutePath,0,start,start+duration,0L,duration,"video")
      timelineEdited=true;selectedClipId=id;source=f;videoUri=Uri.fromFile(f)
      status="تمت إضافة الفيديو إلى المسار الزمني"
     }
@@ -255,16 +257,7 @@ class MainActivity:ComponentActivity(){
         if(clip==null||from==null||to==null||from<0L||to<=from||to>player.duration){
          status="أدخل بداية ونهاية صحيحتين داخل مدة الفيديو"
         }else{
-         val oldDuration=clip.sourceOutMs-clip.sourceInMs
-         val newDuration=to-from
-         val delta=newDuration-oldDuration
-         timelineClips=timelineClips.mapIndexed{index,item->
-          when{
-           index==idx->item.copy(sourceInMs=from,sourceOutMs=to,endMs=item.startMs+newDuration)
-           index>idx->item.copy(startMs=item.startMs+delta,endMs=item.endMs+delta)
-           else->item
-          }
-         }
+         timelineClips=reflowClips(timelineClips.toMutableList().apply{set(idx,clip.copy(sourceInMs=from,sourceOutMs=to))})
          timelineEdited=true
          status="تم تطبيق قص المقطع المحدد مع إعادة ضبط ترتيب المقاطع"
         }
@@ -278,18 +271,18 @@ class MainActivity:ComponentActivity(){
          val idx=timelineClips.indexOfFirst{it.id==clip.id}
          val left=clip.copy(id=java.util.UUID.randomUUID().toString(),sourceOutMs=cut,endMs=clip.startMs+(cut-clip.sourceInMs))
          val right=clip.copy(id=java.util.UUID.randomUUID().toString(),startMs=left.endMs,sourceInMs=cut)
-         timelineClips=timelineClips.toMutableList().apply{removeAt(idx);add(idx,right);add(idx,left)}
+         timelineClips=reflowClips(timelineClips.toMutableList().apply{removeAt(idx);add(idx,right);add(idx,left)})
          selectedClipId=right.id;timelineEdited=true;status="تم تقسيم المقطع عند ${cut} ms"
         }
        },enabled=source!=null){Text("تقسيم عند المؤشر")}
        OutlinedButton(onClick={
         val idx=timelineClips.indexOfFirst{it.id==selectedClipId}
-        if(idx<0)status="اختر مقطعاً" else{timelineClips=timelineClips.toMutableList().apply{removeAt(idx)};selectedClipId=timelineClips.firstOrNull()?.id?:"";timelineEdited=true;status="تم حذف المقطع من المخطط"}
+        if(idx<0)status="اختر مقطعاً" else{timelineClips=reflowClips(timelineClips.toMutableList().apply{removeAt(idx)});selectedClipId=timelineClips.firstOrNull()?.id?:"";timelineEdited=true;status="تم حذف المقطع من المخطط"}
        },enabled=timelineClips.isNotEmpty()){Text("حذف")}
       }
       Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
-       OutlinedButton(onClick={val i=timelineClips.indexOfFirst{it.id==selectedClipId};if(i>0){timelineClips=timelineClips.toMutableList().apply{add(i-1,removeAt(i))};timelineEdited=true}},enabled=timelineClips.indexOfFirst{it.id==selectedClipId}>0){Text("تحريك لليسار")}
-       OutlinedButton(onClick={val i=timelineClips.indexOfFirst{it.id==selectedClipId};if(i>=0&&i<timelineClips.lastIndex){timelineClips=timelineClips.toMutableList().apply{add(i+1,removeAt(i))};timelineEdited=true}},enabled=timelineClips.indexOfFirst{it.id==selectedClipId} in 0 until (timelineClips.size-1)){Text("تحريك لليمين")}
+       OutlinedButton(onClick={val i=timelineClips.indexOfFirst{it.id==selectedClipId};if(i>0){timelineClips=reflowClips(timelineClips.toMutableList().apply{add(i-1,removeAt(i))});timelineEdited=true}},enabled=timelineClips.indexOfFirst{it.id==selectedClipId}>0){Text("تحريك لليسار")}
+       OutlinedButton(onClick={val i=timelineClips.indexOfFirst{it.id==selectedClipId};if(i>=0&&i<timelineClips.lastIndex){timelineClips=reflowClips(timelineClips.toMutableList().apply{add(i+1,removeAt(i))});timelineEdited=true}},enabled=timelineClips.indexOfFirst{it.id==selectedClipId} in 0 until (timelineClips.size-1)){Text("تحريك لليمين")}
       }
       Text("المقاطع ستُرتّب وتُدمج أثناء التصدير. حذف المقطع لا يحذف الملف الأصلي.",fontSize=10.sp,color=Color.LightGray)
      }}
