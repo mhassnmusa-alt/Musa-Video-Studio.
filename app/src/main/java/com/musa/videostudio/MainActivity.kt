@@ -34,6 +34,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val BG=Color(0xFF0A0D15)
 private val PANEL=Color(0xFF171D2A)
@@ -46,6 +49,7 @@ class MainActivity:ComponentActivity(){
 @OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable private fun StudioApp(){
  val ctx=LocalContext.current
+ val scope=rememberCoroutineScope()
  val projectStore=remember(ctx){ProjectStore(ctx)}
  var projectId by remember{mutableStateOf(java.util.UUID.randomUUID().toString())}
  var videoUri by remember{mutableStateOf<Uri?>(null)}
@@ -101,7 +105,22 @@ class MainActivity:ComponentActivity(){
  val player=remember(videoUri){ExoPlayer.Builder(ctx).build().apply{videoUri?.let{setMediaItem(MediaItem.fromUri(it));prepare()};playWhenReady=false}}
  DisposableEffect(player){onDispose{player.release()}}
  val videoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->
-  if(u!=null){videoUri=u;runCatching{ctx.contentResolver.takePersistableUriPermission(u,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);val dir=File(ctx.filesDir,"project_media").apply{mkdirs()};val ext=(u.lastPathSegment?: "video.mp4").substringAfterLast(".", "mp4").replace(Regex("[^A-Za-z0-9]"),"").ifBlank{"mp4"};val f=File(dir,"${projectId}_source.$ext");ctx.contentResolver.openInputStream(u)?.use{input->FileOutputStream(f).use{input.copyTo(it)}};source=f;timelineClips=emptyList();timelineEdited=false;selectedClipId="main-video";status="تم استيراد الفيديو وحفظ نسخة دائمة للمشروع"}.onFailure{status="تعذر تجهيز الفيديو: ${it.message}"}}
+  if(u!=null){
+   status="جارٍ استيراد الفيديو إلى مساحة المشروع…"
+   scope.launch{
+    val result=withContext(Dispatchers.IO){runCatching{
+     runCatching{ctx.contentResolver.takePersistableUriPermission(u,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+     val dir=File(ctx.filesDir,"project_media").apply{mkdirs()}
+     val ext=(u.lastPathSegment?: "video.mp4").substringAfterLast(".", "mp4").replace(Regex("[^A-Za-z0-9]"),"").ifBlank{"mp4"}
+     val f=File(dir,projectId+"_source."+ext)
+     val stream=ctx.contentResolver.openInputStream(u)?:error("تعذر فتح ملف الفيديو")
+     stream.use{input->FileOutputStream(f).use{input.copyTo(it)}}
+     f
+    }}
+    result.onSuccess{f->videoUri=u;source=f;timelineClips=emptyList();timelineEdited=false;selectedClipId="main-video";status="تم استيراد الفيديو وحفظ نسخة دائمة للمشروع"}
+     .onFailure{status="تعذر تجهيز الفيديو: ${it.message}"}
+   }
+  }
  }
  val subPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
   subtitle=ctx.contentResolver.openInputStream(u)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty()
@@ -121,15 +140,38 @@ class MainActivity:ComponentActivity(){
   fontName=f.name
   status="تم استيراد الخط وتفعيله لمعاينة النص داخل التطبيق"
  }.onFailure{status="تعذر تثبيت الخط: ${it.message}"}}
- val logoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
-  val dir=File(ctx.filesDir,"logos").apply{mkdirs()}
-  val ext=(u.lastPathSegment?: "logo.png").substringAfterLast('.', "png").lowercase().let{if(it in listOf("png","jpg","jpeg","webp","gif"))it else "png"}
-  val f=File(dir,"logo_original.$ext")
-  ctx.contentResolver.openInputStream(u)?.use{input->FileOutputStream(f).use{input.copyTo(it)}}
-  logoFile=f;logoName=f.name;status="تم استيراد الشعار وحفظ نسخة داخل التطبيق"
- }.onFailure{status="تعذر استيراد الشعار: ${it.message}"}}
- val audioPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{val dir=File(ctx.filesDir,"audio").apply{mkdirs()};val ext=(u.lastPathSegment?:"audio.m4a").substringAfterLast(".","m4a").replace(Regex("[^A-Za-z0-9]"),"").ifBlank{"m4a"};val f=File(dir,"music_$projectId.$ext");ctx.contentResolver.openInputStream(u)?.use{input->FileOutputStream(f).use{input.copyTo(it)}};audioFile=f;audioName=f.name;status="تم استيراد الصوت وتجهيزه للتصدير"}.onFailure{status="تعذر استيراد الصوت: ${it.message}"}}
- val savePick=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")){u->val out=File(ctx.cacheDir,"musa_export.mp4");if(u!=null&&out.exists())runCatching{ctx.contentResolver.openOutputStream(u)?.use{o->out.inputStream().use{it.copyTo(o)}};status="تم حفظ الفيديو"}.onFailure{status="تعذر حفظ الناتج"}}
+ val logoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null){
+  status="جارٍ استيراد الشعار…"
+  scope.launch{val result=withContext(Dispatchers.IO){runCatching{
+   val dir=File(ctx.filesDir,"logos").apply{mkdirs()}
+   val ext=(u.lastPathSegment?: "logo.png").substringAfterLast('.', "png").lowercase().let{if(it in listOf("png","jpg","jpeg","webp","gif"))it else "png"}
+   val f=File(dir,"logo_original."+ext)
+   val stream=ctx.contentResolver.openInputStream(u)?:error("تعذر فتح ملف الشعار")
+   stream.use{input->FileOutputStream(f).use{input.copyTo(it)}}
+   f
+  }}
+   result.onSuccess{logoFile=it;logoName=it.name;status="تم استيراد الشعار وحفظ نسخة داخل التطبيق"}.onFailure{status="تعذر استيراد الشعار: ${it.message}"}
+  }
+ }}
+ val audioPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null){
+  status="جارٍ استيراد ملف الصوت…"
+  scope.launch{val result=withContext(Dispatchers.IO){runCatching{
+   val dir=File(ctx.filesDir,"audio").apply{mkdirs()}
+   val ext=(u.lastPathSegment?:"audio.m4a").substringAfterLast(".","m4a").replace(Regex("[^A-Za-z0-9]"),"").ifBlank{"m4a"}
+   val f=File(dir,"music_"+projectId+"."+ext)
+   val stream=ctx.contentResolver.openInputStream(u)?:error("تعذر فتح ملف الصوت")
+   stream.use{input->FileOutputStream(f).use{input.copyTo(it)}}
+   f
+  }}
+   result.onSuccess{audioFile=it;audioName=it.name;status="تم استيراد الصوت وتجهيزه للتصدير"}.onFailure{status="تعذر استيراد الصوت: ${it.message}"}
+  }
+ }}
+ val savePick=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")){u->if(u!=null){
+  val out=File(ctx.cacheDir,"musa_export.mp4")
+  scope.launch{val result=withContext(Dispatchers.IO){runCatching{require(out.isFile&&out.length()>0L){"ملف التصدير غير موجود"};val target=ctx.contentResolver.openOutputStream(u)?:error("تعذر فتح وجهة الحفظ");target.use{o->out.inputStream().use{it.copyTo(o)}}}}
+   result.onSuccess{status="تم حفظ الفيديو"}.onFailure{status="تعذر حفظ الناتج: ${it.message}"}
+  }
+ }}
  LaunchedEffect(Unit){FfmpegEngine.checkSvtAv1(ctx){_,msg->encoder=msg}}
  LaunchedEffect(player){while(true){playhead=player.currentPosition.coerceAtLeast(0L);delay(100)}}
  LaunchedEffect(videoUri){if(videoUri!=null){repeat(80){if(player.duration>0L){if(timelineClips.isEmpty()){timelineClips=listOf(TimelineClip("main-video",source?.absolutePath.orEmpty(),0,0L,player.duration,0L,player.duration,"video"));selectedClipId="main-video"};return@LaunchedEffect};delay(250)}}}
