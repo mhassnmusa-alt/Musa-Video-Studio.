@@ -132,7 +132,7 @@ class MainActivity:ComponentActivity(){
      NumField("حجم الشعار %",logoSize){logoSize=it};NumField("موضع أفقي %",logoX){logoX=it};NumField("موضع رأسي %",logoY){logoY=it};OutlinedButton(onClick={audioPick.launch(arrayOf("audio/*"))},modifier=Modifier.fillMaxWidth()){Text("إضافة موسيقى أو صوت")};Text(audioName,color=Color.LightGray,fontSize=11.sp)}}
      item{PanelCard("تصدير AV1 المضغوط"){ExportMode.values().forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=mode==m,onClick={mode=m});Text(m.label,fontSize=12.sp)}};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(height,{height=it},label={Text("الدقة")},modifier=Modifier.weight(1f),singleLine=true);OutlinedTextField(crf,{crf=it},label={Text("CRF")},modifier=Modifier.weight(1f),singleLine=true)};Text(encoder,color=Color(0xFFFFCC80),fontSize=11.sp);Button(onClick={
       val src=source;val h=height.toIntOrNull();val c=crf.toIntOrNull()
-      if(src==null)status="استورد فيديو أولاً" else if(h==null||h !in 144..4320||c==null||c !in 0..63)status="قيمة الدقة أو CRF غير صحيحة" else if(mode==ExportMode.PARALLEL_2||mode==ExportMode.PARALLEL_3)status="الضغط المتوازي غير مفعّل بعد" else{
+      if(src==null)status="استورد فيديو أولاً" else if(h==null||h !in 144..4320||c==null||c !in 0..63)status="قيمة الدقة أو CRF غير صحيحة" else{
        running=true;status="التحقق من مرمّز SVT-AV1…";val out=File(ctx.cacheDir,"musa_export.mp4")
        FfmpegEngine.checkSvtAv1(ctx){ok,msg->encoder=msg;if(!ok){running=false;status=msg}else FfmpegEngine.export(ctx,src,out,mode,h,c,{t->elapsed=t},{success,result->running=false;status=result;if(success)savePick.launch("MusaVideoStudio.mp4")})}
       }
