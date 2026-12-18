@@ -52,7 +52,7 @@ git clone --depth 1 --branch v1.0.16 https://github.com/fribidi/fribidi.git "$WO
 cd "$WORK/fribidi"
 autoreconf -fi
 ./configure --host=aarch64-linux-android --prefix="$PREFIX" --disable-shared --enable-static
-make -C lib -j2
+make -C lib -j1
 make -C lib install
 make install-pkgconfigDATA
 
