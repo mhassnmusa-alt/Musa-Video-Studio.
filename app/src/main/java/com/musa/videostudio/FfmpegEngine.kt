@@ -149,6 +149,18 @@ object FfmpegEngine {
             filters += "subtitles=filename='${escapeFilterPath(file.absolutePath)}'$fontDir:force_style='$style'"
         }
 
+        when (s.videoEffect) {
+            VideoEffect.NONE -> Unit
+            VideoEffect.GRAYSCALE -> filters += "hue=s=0"
+            VideoEffect.SEPIA -> filters += "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131"
+            VideoEffect.VINTAGE -> filters += "eq=contrast=1.15:saturation=0.75:brightness=0.03"
+            VideoEffect.SHARPEN -> filters += "unsharp=5:5:0.8:3:3:0.4"
+            VideoEffect.BLUR -> filters += "boxblur=2:1"
+        }
+        require(s.fadeInMs >= 0L && s.fadeOutMs >= 0L && s.fadeInMs <= durationMs && s.fadeOutMs <= durationMs) { "مدة الانتقال غير صالحة." }
+        if (s.fadeInMs > 0L) filters += "fade=t=in:st=0:d=${seconds(s.fadeInMs)}"
+        if (s.fadeOutMs > 0L) filters += "fade=t=out:st=${seconds((durationMs - s.fadeOutMs).coerceAtLeast(0L))}:d=${seconds(s.fadeOutMs)}"
+
         val hasLogo = s.logoFile?.isFile == true
         val hasAddedAudio = s.audioFile?.isFile == true
         val hasSourceAudio = hasAudio(exe, input)
