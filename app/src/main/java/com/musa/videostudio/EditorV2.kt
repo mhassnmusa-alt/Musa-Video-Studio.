@@ -46,9 +46,9 @@ private val studioPresets = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MusaStudioV2App() {
+fun AllVideoStudioApp() {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("musa_studio_v2", 0) }
+    val prefs = remember { context.getSharedPreferences("all_video_studio", 0) }
     var projectNames by remember { mutableStateOf(prefs.getStringSet("projects", setOf("مشروعي الأول"))!!.toList()) }
     var projectName by remember { mutableStateOf("مشروعي الأول") }
     var inEditor by remember { mutableStateOf(false) }
@@ -134,8 +134,8 @@ fun MusaStudioV2App() {
             topBar = {
                 TopAppBar(
                     title = { Column {
-                        Text("MUSA VIDEO STUDIO", fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
-                        Text("استوديو تحرير الفيديو", fontSize = 11.sp, color = Color.LightGray)
+                        Text("ALL VIDEO", fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
+                        Text("All video • محرر احترافي", fontSize = 11.sp, color = Color.LightGray)
                     } },
                     actions = { TextButton(onClick = { showSettings = true }) { Text("⚙ الإعدادات") } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF080D19))
@@ -367,7 +367,7 @@ fun MusaStudioV2App() {
         AlertDialog(
             onDismissRequest = { showSettings = false },
             title = { Text("إعدادات البرنامج") },
-            text = { Text("Musa Video Studio\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.2 — بناء تجريبي") },
+            text = { Text("All video\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.2 — بناء تجريبي") },
             confirmButton = { TextButton(onClick = { showSettings = false }) { Text("تم") } }
         )
     }
