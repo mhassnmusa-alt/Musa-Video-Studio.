@@ -55,6 +55,8 @@ fun AllVideoStudioApp() {
     var project by remember { mutableStateOf(projectStore.loadLast() ?: VideoProject(name = projectName)) }
     var inEditor by remember { mutableStateOf(false) }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
+    var musicUri by remember { mutableStateOf<Uri?>(null) }
+    var musicVolume by remember { mutableFloatStateOf(0.65f) }
     var subtitleUri by remember { mutableStateOf<Uri?>(null) }
     var fontUri by remember { mutableStateOf<Uri?>(null) }
     var logoUri by remember { mutableStateOf<Uri?>(null) }
@@ -118,6 +120,18 @@ fun AllVideoStudioApp() {
             exoPlayer.prepare()
             exoPlayer.pause()
             status = "تم تحميل الفيديو. شغّله وحرّك المؤشر على الخط الزمني."
+        }
+    }
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            musicUri = uri
+            val audioTrack = project.tracks.firstOrNull { it.kind == TrackKind.AUDIO } ?: project.tracks.first()
+            val audioClip = TimelineClip(sourceUri = uri.toString(), trackId = audioTrack.id, sourceEndMs = durationMs, label = uri.lastPathSegment ?: "موسيقى")
+            projectStore.checkpoint(project)
+            project = project.copy(tracks = project.tracks.map { if (it.id == audioTrack.id) it.copy(clips = it.clips + audioClip) else it }, updatedAt = System.currentTimeMillis())
+            projectStore.save(project)
+            status = "تم استيراد مسار الموسيقى؛ سيُمزج مع صوت الفيديو عند التصدير."
         }
     }
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -427,6 +441,10 @@ fun AllVideoStudioApp() {
                                 Text("تُطبّق تأثيرات التلاشي على الفيديو والصوت عند التصدير. الانتقالات بين مقطعين مختلفين تحتاج محرك تركيب متعدد المقاطع.", color = Color.LightGray, fontSize = 10.sp)
                             }
                             "صوت" -> {
+                                Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (musicUri == null) "استيراد موسيقى / مسار صوت" else "تغيير ملف الموسيقى") }
+                                Text(musicUri?.lastPathSegment ?: "لم يتم اختيار مسار موسيقى", color = Color.LightGray, fontSize = 10.sp)
+                                Text("مستوى الموسيقى: ${(musicVolume * 100).toInt()}%", fontWeight = FontWeight.Bold)
+                                Slider(value = musicVolume, onValueChange = { musicVolume = it }, valueRange = 0f..2f, steps = 7)
                                 Text("مستوى صوت الفيديو الأصلي: ${(audioVolume * 100).toInt()}%", fontWeight = FontWeight.Bold)
                                 Slider(value = audioVolume, onValueChange = { audioVolume = it }, valueRange = 0f..2f, steps = 7)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -434,7 +452,7 @@ fun AllVideoStudioApp() {
                                     Text("100%", color = Color.LightGray, fontSize = 10.sp)
                                     Text("200%", color = Color.LightGray, fontSize = 10.sp)
                                 }
-                                Text("التحكم بالصوت الأصلي يُطبّق عند التصدير. إضافة مسار موسيقى مستقل ومزجه ما زالت تحتاج محرك الصوت متعدد المسارات.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("يُمزج ملف الموسيقى مع صوت الفيديو عند التصدير. مزج عدة مسارات موسيقى مستقلة ما زال غير مكتمل.", color = Color.LightGray, fontSize = 10.sp)
                             }
                         }
                     }
@@ -485,7 +503,7 @@ fun AllVideoStudioApp() {
                             videoUri!!, profile, height, crf,
                             trimStartMs = trimStart, trimEndMs = trimEnd, aspect = aspect,
                             subtitleText = subtitleText, subtitleSize = subtitleSize.toInt(), subtitleColor = subtitleColor,
-                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition, rotation = rotation, flipHorizontal = flipHorizontal, flipVertical = flipVertical, volume = audioVolume, logoKeyColor = logoKeyColor, logoKeyStrength = logoKeyStrength,
+                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition, rotation = rotation, flipHorizontal = flipHorizontal, flipVertical = flipVertical, volume = audioVolume, logoKeyColor = logoKeyColor, logoKeyStrength = logoKeyStrength, musicUri = musicUri, musicVolume = musicVolume,
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
                                 exportBusy = false
