@@ -54,10 +54,7 @@ data class AudioSettings(
     val muteOriginal: Boolean = false
 )
 
-/**
- * Builds an in-process FFmpeg render graph. Every input must first be copied into
- * this app's cache; no Termux, shell app, or other editor is invoked.
- */
+/** Builds a render graph that runs inside the APK. */
 object StudioRenderCommandBuilder {
     data class Inputs(
         val videoPath: String,
@@ -79,7 +76,7 @@ object StudioRenderCommandBuilder {
 
         val logo = project.watermark.enabled && !inputs.watermarkPath.isNullOrBlank()
         val replacementAudio = !inputs.replacementAudioPath.isNullOrBlank()
-        if (logo) args += listOf("-i", quote(inputs.watermarkPath!!))
+        if (logo) args += listOf("-loop", "1", "-i", quote(inputs.watermarkPath!!))
         if (replacementAudio) args += listOf("-i", quote(inputs.replacementAudioPath!!))
         project.trimOutMs?.let { args += listOf("-t", seconds(it - project.trimInMs)) }
 
