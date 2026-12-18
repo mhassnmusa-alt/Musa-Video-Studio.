@@ -34,7 +34,7 @@ object SubtitleParser {
         val normalized = content.replace("\r\n", "\n").replace('\r', '\n')
         val blocks = normalized.split(Regex("\n\\s*\n"))
         val out = mutableListOf<SubtitleCue>()
-        val time = Regex("(\\d{1,2}:\\d{2}:\\d{2}[,.]\\d{1,3})\\s*-->\\s*(\\d{1,2}:\\d{2}:\\d{2}[,.]\\d{1,3})")
+        val time = Regex("((?:\\d{1,2}:)?\\d{2}:\\d{2}[,.]\\d{1,3})\\s*-->\\s*((?:\\d{1,2}:)?\\d{2}:\\d{2}[,.]\\d{1,3})")
         for (block in blocks) {
             val lines = block.lines()
             val idx = lines.indexOfFirst { time.containsMatchIn(it) }
@@ -72,11 +72,14 @@ object SubtitleParser {
     private fun parseTime(raw: String): Long? {
         val normalized = raw.replace(',', '.')
         val p = normalized.split(':')
-        if (p.size != 3) return null
-        val sec = p[2].split('.')
+        if (p.size !in 2..3) return null
+        val hour = if (p.size == 3) p[0].toLongOrNull() ?: return null else 0L
+        val minuteText = if (p.size == 3) p[1] else p[0]
+        val secondText = if (p.size == 3) p[2] else p[1]
+        val sec = secondText.split('.')
         val millis = sec.getOrNull(1)?.padEnd(3, '0')?.take(3)?.toLongOrNull() ?: 0L
-        return (p[0].toLongOrNull() ?: return null) * 3_600_000L +
-            (p[1].toLongOrNull() ?: return null) * 60_000L +
+        return hour * 3_600_000L +
+            (minuteText.toLongOrNull() ?: return null) * 60_000L +
             (sec[0].toLongOrNull() ?: return null) * 1_000L + millis
     }
 
