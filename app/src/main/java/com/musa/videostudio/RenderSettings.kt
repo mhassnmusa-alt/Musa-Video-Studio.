@@ -13,10 +13,10 @@ enum class CanvasRatio(val label: String, val ratio: Float?) {
 
 enum class CanvasFit { FIT, FILL }
 
-/** Non-destructive render options. Defaults preserve the existing standard AV1 presets. */
+data class RenderSegment(val startMs: Long, val endMs: Long)\n\n/** Non-destructive render options. Defaults preserve the existing standard AV1 presets. */
 data class RenderSettings(
     val trimStartMs: Long = 0L,
-    val trimEndMs: Long? = null,
+    val trimEndMs: Long? = null,\n    val timelineSegments: List<RenderSegment> = emptyList(),
     val subtitleFile: File? = null,
     val fontsDirectory: File? = null,
     val subtitleSize: Int = 42,
@@ -36,7 +36,7 @@ data class RenderSettings(
     val canvasFit: CanvasFit = CanvasFit.FIT
 ) {
     fun hasAdvancedEdits(): Boolean =
-        trimStartMs > 0L || (trimEndMs != null && trimEndMs > trimStartMs) ||
+        trimStartMs > 0L || (trimEndMs != null && trimEndMs > trimStartMs) || timelineSegments.isNotEmpty() ||
             subtitleFile?.isFile == true || logoFile?.isFile == true || audioFile?.isFile == true ||
             canvasRatio != CanvasRatio.ORIGINAL || sourceAudioVolume != 1f
 }
