@@ -41,8 +41,11 @@ class MainActivity:ComponentActivity(){
  var source by remember{mutableStateOf<File?>(null)}
  var subtitle by remember{mutableStateOf("")}
  var subtitleName by remember{mutableStateOf("لا توجد ترجمة")}
+ var subtitleCues by remember{mutableStateOf(emptyList<SubtitleCue>())}
  var fontName by remember{mutableStateOf("خط النظام")}
  var logoName by remember{mutableStateOf("لا يوجد شعار")}
+ var logoFile by remember{mutableStateOf<File?>(null)}
+ var logoBusy by remember{mutableStateOf(false)}
  var audioName by remember{mutableStateOf("لا يوجد صوت")}
  var mode by remember{mutableStateOf(ExportMode.DONGHUA_1080)}
  var height by remember{mutableStateOf("1080")}
@@ -63,9 +66,20 @@ class MainActivity:ComponentActivity(){
  val videoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->
   if(u!=null){videoUri=u;runCatching{ctx.contentResolver.takePersistableUriPermission(u,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);val f=File(ctx.cacheDir,"musa_source.mp4");ctx.contentResolver.openInputStream(u)?.use{s->FileOutputStream(f).use{s.copyTo(it)}};source=f;status="تم استيراد الفيديو"}.onFailure{status="تعذر تجهيز الفيديو: ${it.message}"}}
  }
- val subPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{subtitle=ctx.contentResolver.openInputStream(u)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty();subtitleName=u.lastPathSegment?: "subtitle";status="تم استيراد الترجمة"}.onFailure{status="تعذرت قراءة الترجمة"}}
+ val subPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
+  subtitle=ctx.contentResolver.openInputStream(u)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty()
+  subtitleName=u.lastPathSegment?: "subtitle"
+  subtitleCues=SubtitleParser.parse(subtitle,subtitleName)
+  status=if(subtitleCues.isNotEmpty())"تم استيراد ${subtitleCues.size} مقطع ترجمة" else "فُتح الملف لكن لم تُكتشف مقاطع ترجمة معروفة"
+ }.onFailure{status="تعذرت قراءة الترجمة: ${it.message}"}}
  val fontPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{val dir=File(ctx.filesDir,"fonts").apply{mkdirs()};val f=File(dir,(u.lastPathSegment?: "font").substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"),"_"));ctx.contentResolver.openInputStream(u)?.use{s->FileOutputStream(f).use{s.copyTo(it)}};fontName=f.name;status="تم حفظ الخط داخل التطبيق"}.onFailure{status="تعذر تثبيت الخط"}}
- val logoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)logoName=u.lastPathSegment?: "logo"}
+ val logoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
+  val dir=File(ctx.filesDir,"logos").apply{mkdirs()}
+  val ext=(u.lastPathSegment?: "logo.png").substringAfterLast('.', "png").lowercase().let{if(it in listOf("png","jpg","jpeg","webp"))it else "png"}
+  val f=File(dir,"logo_original.$ext")
+  ctx.contentResolver.openInputStream(u)?.use{input->FileOutputStream(f).use{input.copyTo(it)}}
+  logoFile=f;logoName=f.name;status="تم استيراد الشعار وحفظ نسخة داخل التطبيق"
+ }.onFailure{status="تعذر استيراد الشعار: ${it.message}"}}
  val audioPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)audioName=u.lastPathSegment?: "audio"}
  val savePick=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")){u->val out=File(ctx.cacheDir,"musa_export.mp4");if(u!=null&&out.exists())runCatching{ctx.contentResolver.openOutputStream(u)?.use{o->out.inputStream().use{it.copyTo(o)}};status="تم حفظ الفيديو"}.onFailure{status="تعذر حفظ الناتج"}}
  LaunchedEffect(Unit){FfmpegEngine.checkSvtAv1{_,msg->encoder=msg}}
@@ -77,8 +91,28 @@ class MainActivity:ComponentActivity(){
      item{PanelCard("المشاريع"){OutlinedTextField(projectName,{projectName=it},label={Text("اسم المشروع")},modifier=Modifier.fillMaxWidth());projects.forEach{p->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text(p);TextButton(onClick={projects.add("$p - نسخة")}){Text("تكرار")}}}}}
      item{PanelCard("معاينة الفيديو"){if(videoUri==null)Box(Modifier.fillMaxWidth().height(205.dp).background(Color.Black,RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){Text("استورد فيديو لعرضه",color=Color.LightGray)}else AndroidView(modifier=Modifier.fillMaxWidth().height(225.dp),factory={context->PlayerView(context).also{view->view.player=player;view.useController=true}},update={it.player=player});Text(source?.name?: "لا يوجد ملف مصدر",color=Color.LightGray,fontSize=11.sp)}}
      item{PanelCard("المخطط الزمني"){Text("مسار الفيديو",color=ACCENT,fontWeight=FontWeight.Bold);LinearProgressIndicator(progress={if(player.duration>0)(player.currentPosition.toFloat()/player.duration).coerceIn(0f,1f) else 0f},modifier=Modifier.fillMaxWidth());Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={player.seekTo(0)},enabled=videoUri!=null){Text("البداية")};Button(onClick={if(player.isPlaying)player.pause() else player.play()},enabled=videoUri!=null){Text("تشغيل / إيقاف")}};Text("القص والتقسيم يحتاجان مرحلة محرك الخط الزمني التالية.",fontSize=11.sp,color=Color.LightGray)}}
-     item{PanelCard("الترجمة والخطوط"){Button(onClick={subPick.launch(arrayOf("text/*","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("استيراد SRT / ASS / VTT")};Text(subtitleName,color=Color.LightGray,fontSize=11.sp);OutlinedTextField(subtitle,{subtitle=it},modifier=Modifier.fillMaxWidth().height(140.dp),label={Text("تعديل نص الترجمة")});Button(onClick={fontPick.launch(arrayOf("font/*","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("استيراد وتثبيت خط")};Text("الخط: $fontName",color=Color.LightGray,fontSize=11.sp);NumField("حجم الخط",fontSize){fontSize=it};NumField("موضع الترجمة %",subY){subY=it};Text("ملف الخط محفوظ داخل التطبيق. تطبيق الأنماط وحرق الترجمة لم يُربطا بعد بمحرك الرندر.",fontSize=11.sp,color=Color.LightGray)}}
-     item{PanelCard("الشعار والصوت"){OutlinedButton(onClick={logoPick.launch(arrayOf("image/*"))},modifier=Modifier.fillMaxWidth()){Text("إضافة شعار")};Text(logoName,color=Color.LightGray,fontSize=11.sp);NumField("حجم الشعار %",logoSize){logoSize=it};NumField("موضع أفقي %",logoX){logoX=it};NumField("موضع رأسي %",logoY){logoY=it};OutlinedButton(onClick={audioPick.launch(arrayOf("audio/*"))},modifier=Modifier.fillMaxWidth()){Text("إضافة موسيقى أو صوت")};Text(audioName,color=Color.LightGray,fontSize=11.sp)}}
+     item{PanelCard("الترجمة والخطوط"){Button(onClick={subPick.launch(arrayOf("text/*","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("استيراد SRT / ASS / VTT")};Text(subtitleName,color=Color.LightGray,fontSize=11.sp)
+     Text("مقاطع الترجمة المكتشفة: ${subtitleCues.size}",color=ACCENT,fontSize=12.sp)
+     subtitleCues.take(3).forEach{cue->Text("${cue.startMs}–${cue.endMs} ms  ${cue.text}",fontSize=11.sp,color=Color.LightGray)}
+     OutlinedTextField(subtitle,{subtitle=it},modifier=Modifier.fillMaxWidth().height(140.dp),label={Text("تعديل نص الترجمة")});Button(onClick={fontPick.launch(arrayOf("font/*","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("استيراد وتثبيت خط")};Text("الخط: $fontName",color=Color.LightGray,fontSize=11.sp);NumField("حجم الخط",fontSize){fontSize=it};NumField("موضع الترجمة %",subY){subY=it};Text("ملف الخط محفوظ داخل التطبيق. تطبيق الأنماط وحرق الترجمة لم يُربطا بعد بمحرك الرندر.",fontSize=11.sp,color=Color.LightGray)}}
+     item{PanelCard("الشعار والصوت"){OutlinedButton(onClick={logoPick.launch(arrayOf("image/*"))},modifier=Modifier.fillMaxWidth()){Text("إضافة شعار")};Text(logoName,color=Color.LightGray,fontSize=11.sp)
+     OutlinedButton(onClick={
+      val f=logoFile
+      if(f==null)status="استورد الشعار أولاً" else {
+       logoBusy=true
+       val out=File(ctx.filesDir,"logos/logo_no_background.png")
+       Thread{
+        val result=runCatching{LogoBackgroundRemover.removeSolidEdgeBackground(f,out)}
+        (ctx as? ComponentActivity)?.runOnUiThread{
+         logoBusy=false
+         result.onSuccess{logoFile=it;logoName=it.name;status="أزيلت الخلفية الموحدة وحُفظ الشعار بصيغة PNG شفافة"}
+          .onFailure{status="تعذرت إزالة الخلفية: ${it.message}"}
+        }
+       }.start()
+      }
+     },enabled=logoFile!=null&&!logoBusy,modifier=Modifier.fillMaxWidth()){Text(if(logoBusy)"جارٍ إزالة الخلفية…" else "إزالة خلفية الشعار (دون إنترنت)")}
+     Text("ملاحظة: الأداة الحالية للخلفيات الموحدة المتصلة بحواف الصورة، وليست للخلفيات المعقدة.",fontSize=10.sp,color=Color.LightGray)
+     NumField("حجم الشعار %",logoSize){logoSize=it};NumField("موضع أفقي %",logoX){logoX=it};NumField("موضع رأسي %",logoY){logoY=it};OutlinedButton(onClick={audioPick.launch(arrayOf("audio/*"))},modifier=Modifier.fillMaxWidth()){Text("إضافة موسيقى أو صوت")};Text(audioName,color=Color.LightGray,fontSize=11.sp)}}
      item{PanelCard("تصدير AV1 المضغوط"){ExportMode.values().forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=mode==m,onClick={mode=m});Text(m.label,fontSize=12.sp)}};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(height,{height=it},label={Text("الدقة")},modifier=Modifier.weight(1f),singleLine=true);OutlinedTextField(crf,{crf=it},label={Text("CRF")},modifier=Modifier.weight(1f),singleLine=true)};Text(encoder,color=Color(0xFFFFCC80),fontSize=11.sp);Button(onClick={
       val src=source;val h=height.toIntOrNull();val c=crf.toIntOrNull()
       if(src==null)status="استورد فيديو أولاً" else if(h==null||h !in 144..4320||c==null||c !in 0..63)status="قيمة الدقة أو CRF غير صحيحة" else if(mode==ExportMode.PARALLEL_2||mode==ExportMode.PARALLEL_3)status="الضغط المتوازي غير مفعّل بعد" else{
