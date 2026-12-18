@@ -12,7 +12,8 @@ enum class CanvasRatio(val label: String, val ratio: Float?) {
 }
 
 enum class CanvasFit { FIT, FILL }
-enum class VideoEffect(val label: String) { NONE("بدون مؤثر"), GRAYSCALE("أبيض وأسود"), SEPIA("سيبيا"), VINTAGE("قديم"), SHARPEN("زيادة الحدة"), BLUR("ضبابي") }\nenum class TransitionType(val label: String, val ffmpeg: String) { NONE("بدون انتقال",""), FADE("تلاشي","fade"), DISSOLVE("ذوبان","dissolve"), WIPE_LEFT("مسح لليسار","wipeleft"), SLIDE_LEFT("انزلاق لليسار","slideleft"), CIRCLE_OPEN("فتح دائري","circleopen") }
+enum class VideoEffect(val label: String) { NONE("بدون مؤثر"), GRAYSCALE("أبيض وأسود"), SEPIA("سيبيا"), VINTAGE("قديم"), SHARPEN("زيادة الحدة"), BLUR("ضبابي") }
+enum class TransitionType(val label: String, val ffmpeg: String) { NONE("بدون انتقال",""), FADE("تلاشي","fade"), DISSOLVE("ذوبان","dissolve"), WIPE_LEFT("مسح لليسار","wipeleft"), SLIDE_LEFT("انزلاق لليسار","slideleft"), CIRCLE_OPEN("فتح دائري","circleopen") }
 
 data class RenderSegment(val startMs: Long, val endMs: Long)
 
@@ -40,7 +41,9 @@ data class RenderSettings(
     val canvasFit: CanvasFit = CanvasFit.FIT,
     val videoEffect: VideoEffect = VideoEffect.NONE,
     val fadeInMs: Long = 0L,
-    val fadeOutMs: Long = 0L,\n    val transitionType: TransitionType = TransitionType.NONE,\n    val transitionDurationMs: Long = 500L
+    val fadeOutMs: Long = 0L,
+    val transitionType: TransitionType = TransitionType.NONE,
+    val transitionDurationMs: Long = 500L
 ) {
     fun hasAdvancedEdits(): Boolean =
         trimStartMs > 0L || (trimEndMs != null && trimEndMs > trimStartMs) || timelineSegments.isNotEmpty() ||
