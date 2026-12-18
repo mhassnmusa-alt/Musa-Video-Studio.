@@ -88,7 +88,11 @@ object FfmpegEngine {
                     // Advanced timeline filters use one continuous render to preserve exact subtitle,
                     // trim, overlay and audio timestamps. Plain parallel presets retain parallel encoding.
                     val durationMs = probeDuration(exe, input)
-                    val timeline = settings.timelineSegments
+                    val timeline = settings.timelineSegments.mapNotNull { segment ->
+                        val segmentStart = maxOf(segment.startMs, settings.trimStartMs)
+                        val segmentEnd = minOf(segment.endMs, settings.trimEndMs ?: durationMs)
+                        if (segmentEnd > segmentStart) RenderSegment(segmentStart, segmentEnd) else null
+                    }
                     val renderDuration: Long
                     val args: List<String>
                     if (timeline.isNotEmpty()) {
@@ -125,7 +129,7 @@ object FfmpegEngine {
         val hasOriginalAudio = hasAudio(exe, input)
         val logoIndex = 1
         val musicIndex = if (hasLogo) 2 else 1
-        if (hasLogo) args += listOf("-loop", "1", "-i", s.logoFile!!.absolutePath)
+        if (hasLogo) { if (s.logoFile!!.extension.equals("gif", true)) args += listOf("-stream_loop", "-1", "-i", s.logoFile.absolutePath) else args += listOf("-loop", "1", "-i", s.logoFile.absolutePath) }
         if (hasMusic) {
             if (!hasOriginalAudio) args += listOf("-stream_loop", "-1")
             args += listOf("-i", s.audioFile!!.absolutePath)
@@ -224,7 +228,7 @@ object FfmpegEngine {
         val args = mutableListOf(exe.absolutePath, "-y", "-hide_banner")
         if (s.trimStartMs > 0L) args += listOf("-ss", seconds(s.trimStartMs))
         args += listOf("-i", input.absolutePath)
-        if (s.logoFile?.isFile == true) args += listOf("-loop", "1", "-i", s.logoFile.absolutePath)
+        if (s.logoFile?.isFile == true) { if (s.logoFile.extension.equals("gif", true)) args += listOf("-stream_loop", "-1", "-i", s.logoFile.absolutePath) else args += listOf("-loop", "1", "-i", s.logoFile.absolutePath) }
         val audioIndex = if (s.logoFile?.isFile == true) 2 else 1
         if (s.audioFile?.isFile == true) { if (!hasAudio(exe, input)) args += listOf("-stream_loop", "-1"); args += listOf("-i", s.audioFile.absolutePath) }
         if (s.trimEndMs != null) args += listOf("-t", seconds(durationMs))
