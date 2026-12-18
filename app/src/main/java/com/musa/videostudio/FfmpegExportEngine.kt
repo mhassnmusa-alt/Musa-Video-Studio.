@@ -49,7 +49,7 @@ class FfmpegExportEngine(private val context: Context) {
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
                 if (profile.parallelParts <= 1) {
-                    val cmd = "-y -i ${quote(input.path)} -vf scale=-2:$height:flags=lanczos -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 48k -movflags +faststart ${quote(output.path)}"
+                    val cmd = "-y -i ${quote(input.path)} -vf scale=-2:$height:flags=lanczos -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
                     FFmpegKit.executeAsync(cmd, { session ->
                         val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
                         if (ok) publishToMovies(output)
@@ -79,7 +79,7 @@ class FfmpegExportEngine(private val context: Context) {
         for (i in 0 until parts) {
             val start = segmentDuration * i
             val length = if (i == parts - 1) duration - start else segmentDuration
-            val cmd = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 48k -avoid_negative_ts make_zero ${quote(partFiles[i].path)}"
+            val cmd = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -avoid_negative_ts make_zero ${quote(partFiles[i].path)}"
             FFmpegKit.executeAsync(cmd, { session ->
                 if (!ReturnCode.isSuccess(session.returnCode) || !partFiles[i].exists() || partFiles[i].length() == 0L) failed.set(true)
                 progressValues[i] = 1f
