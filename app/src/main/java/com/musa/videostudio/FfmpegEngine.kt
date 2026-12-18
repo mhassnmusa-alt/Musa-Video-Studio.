@@ -156,6 +156,8 @@ object FfmpegEngine {
         val graph = mutableListOf<String>()
         val videoLabels = mutableListOf<String>()
         val audioLabels = mutableListOf<String>()
+        graph += "[0:v]split=" + segments.size + videoLabelsForSplit(segments.size, "vin")
+        if (hasOriginalAudio) graph += "[0:a]asplit=" + segments.size + videoLabelsForSplit(segments.size, "ain")
         segments.forEachIndexed { index, segment ->
             val filters = mutableListOf<String>()
             subtitleFilter?.let { filters += it }
@@ -163,10 +165,10 @@ object FfmpegEngine {
             filters += "setpts=PTS-STARTPTS"
             filters += canvasFilters
             effect?.let { filters += it }
-            graph += "[0:v]" + filters.joinToString(",") + "[v" + index + "]"
+            graph += "[vin" + index + "]" + filters.joinToString(",") + "[v" + index + "]"
             videoLabels += "[v" + index + "]"
             if (hasOriginalAudio) {
-                graph += "[0:a]atrim=start=" + seconds(segment.startMs) + ":end=" + seconds(segment.endMs) +
+                graph += "[ain" + index + "]atrim=start=" + seconds(segment.startMs) + ":end=" + seconds(segment.endMs) +
                     ",asetpts=PTS-STARTPTS[a" + index + "]"
                 audioLabels += "[a" + index + "]"
             }
@@ -201,6 +203,8 @@ object FfmpegEngine {
         args += output.absolutePath
         return args
     }
+
+    private fun videoLabelsForSplit(count: Int, prefix: String): String = (0 until count).joinToString("") { "[" + prefix + it + "]" }
 
     private fun validateSettings(s: RenderSettings) {
         require(s.trimStartMs >= 0L && (s.trimEndMs == null || s.trimEndMs > s.trimStartMs)) { "نطاق القص غير صالح." }
