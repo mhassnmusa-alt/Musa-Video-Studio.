@@ -89,9 +89,7 @@ object FfmpegEngine {
                     // trim, overlay and audio timestamps. Plain parallel presets retain parallel encoding.
                     val durationMs = probeDuration(exe, input)
                     val timeline = settings.timelineSegments.mapNotNull { segment ->
-                        val segmentStart = maxOf(segment.startMs, settings.trimStartMs)
-                        val segmentEnd = minOf(segment.endMs, settings.trimEndMs ?: durationMs)
-                        if (segmentEnd > segmentStart) RenderSegment(segmentStart, segmentEnd) else null
+                        if (segment.startMs >= 0L && segment.endMs > segment.startMs && segment.endMs <= durationMs) segment else null
                     }
                     if (settings.timelineSegments.isNotEmpty()) {
                         require(timeline.isNotEmpty()) { "لا توجد مقاطع صالحة للتصدير بعد تطبيق القص." }
