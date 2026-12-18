@@ -51,6 +51,8 @@ class FfmpegExportEngine(private val context: Context) {
                 val probe = FFprobeKit.execute("-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 ${quote(input.path)}")
                 val duration = probe.output.orEmpty().trim().toDoubleOrNull()
                 if (!ReturnCode.isSuccess(probe.returnCode) || duration == null || duration <= 0.0) throw IllegalStateException("تعذرت قراءة مدة الفيديو.")
+                val fpsProbe = FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 ${quote(input.path)}")
+                val frameRate = fpsProbe.output.orEmpty().trim().takeIf { Regex("\\d+(?:/\\d+)?").matches(it) } ?: "24"
                 val height = profile.height ?: customHeight
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
@@ -124,8 +126,8 @@ class FfmpegExportEngine(private val context: Context) {
                         else -> emptyList()
                     }
                     val preSpeedFilters = transformFilters + listOfNotNull(aspectFilter, effectFilter, subtitleFilter)
-                    val filters = (preSpeedFilters + listOfNotNull(speedFilter) + transitionFilters).joinToString(",")
-                    val postOverlayFilters = (listOfNotNull(speedFilter) + transitionFilters).joinToString(",").ifBlank { "null" }
+                    val filters = (preSpeedFilters + listOfNotNull(speedFilter) + transitionFilters + "fps=$frameRate").joinToString(",")
+                    val postOverlayFilters = (listOfNotNull(speedFilter) + transitionFilters + "fps=$frameRate").joinToString(",")
                     val audioFilters = buildList {
                         if (volume != 1f) add("volume=${volume.coerceIn(0f, 2f)}")
                         if (speed != 1f) add("atempo=$speed")
