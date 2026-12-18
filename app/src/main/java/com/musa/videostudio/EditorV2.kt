@@ -66,6 +66,7 @@ fun AllVideoStudioApp() {
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
     var transition by remember { mutableStateOf("بدون") }
     var rotation by remember { mutableIntStateOf(0) }
+    var audioVolume by remember { mutableFloatStateOf(1f) }
     var tool by remember { mutableStateOf("قص") }
     var status by remember { mutableStateOf("أنشئ مشروعاً ثم استورد فيديو للبدء") }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -396,7 +397,16 @@ fun AllVideoStudioApp() {
                                 }
                                 Text("تُطبّق تأثيرات التلاشي على الفيديو والصوت عند التصدير. الانتقالات بين مقطعين مختلفين تحتاج محرك تركيب متعدد المقاطع.", color = Color.LightGray, fontSize = 10.sp)
                             }
-                            "صوت" -> Text("إضافة مسارات الصوت والتحكم بمستوياتها ضمن مرحلة محرّك التصدير.", color = Color.LightGray)
+                            "صوت" -> {
+                                Text("مستوى صوت الفيديو الأصلي: ${(audioVolume * 100).toInt()}%", fontWeight = FontWeight.Bold)
+                                Slider(value = audioVolume, onValueChange = { audioVolume = it }, valueRange = 0f..2f, steps = 7)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("كتم", color = Color.LightGray, fontSize = 10.sp)
+                                    Text("100%", color = Color.LightGray, fontSize = 10.sp)
+                                    Text("200%", color = Color.LightGray, fontSize = 10.sp)
+                                }
+                                Text("التحكم بالصوت الأصلي يُطبّق عند التصدير. إضافة مسار موسيقى مستقل ومزجه ما زالت تحتاج محرك الصوت متعدد المسارات.", color = Color.LightGray, fontSize = 10.sp)
+                            }
                         }
                     }
                 }
@@ -446,7 +456,7 @@ fun AllVideoStudioApp() {
                             videoUri!!, profile, height, crf,
                             trimStartMs = trimStart, trimEndMs = trimEnd, aspect = aspect,
                             subtitleText = subtitleText, subtitleSize = subtitleSize.toInt(), subtitleColor = subtitleColor,
-                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition, rotation = rotation,
+                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed, transition = transition, rotation = rotation, volume = audioVolume,
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
                                 exportBusy = false
