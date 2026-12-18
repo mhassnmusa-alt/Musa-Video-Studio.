@@ -26,6 +26,10 @@ class StudioRenderEngine(private val context: Context) {
             val work = File(context.cacheDir, "studio_render_${System.nanoTime()}").apply { mkdirs() }
             val output = File(work, "render.mp4")
             try {
+                val encoderProbe = FFmpegKit.execute("-hide_banner -encoders")
+                if (!ReturnCode.isSuccess(encoderProbe.returnCode) || !encoderProbe.output.orEmpty().contains("libsvtav1", true)) {
+                    throw IllegalStateException("مشفّر libsvtav1 غير متوفر في المكتبة المضمّنة؛ لم يتم استخدام بديل.")
+                }
                 val sourceUri = project.sourceUri?.let(Uri::parse)
                     ?: throw IllegalArgumentException("لم يتم اختيار فيديو للمشروع")
                 val video = copyUri(sourceUri, File(work, "source_video"))
