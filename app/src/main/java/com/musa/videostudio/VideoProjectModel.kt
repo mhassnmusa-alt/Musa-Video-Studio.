@@ -37,6 +37,23 @@ data class VideoProject(
     val width: Int = 1920,
     val height: Int = 1080,
     val frameRate: Int = 24,
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = 0L,
+    val aspect: String = "أصلي",
+    val effect: String = "أصلي",
+    val speed: Float = 1f,
+    val rotation: Int = 0,
+    val volume: Float = 1f,
+    val transition: String = "بدون",
+    val subtitleText: String = "",
+    val subtitleSize: Int = 22,
+    val subtitleColor: String = "أبيض",
+    val fontUri: String? = null,
+    val logoUri: String? = null,
+    val logoKeyColor: String = "بدون",
+    val logoKeyStrength: Float = 0.18f,
+    val musicUri: String? = null,
+    val musicVolume: Float = 0.65f,
     val tracks: List<TimelineTrack> = listOf(
         TimelineTrack(name = "الفيديو الرئيسي", kind = TrackKind.VIDEO),
         TimelineTrack(name = "الصوت", kind = TrackKind.AUDIO),
@@ -48,6 +65,11 @@ data class VideoProject(
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("name", name); put("width", width); put("height", height)
         put("frameRate", frameRate); put("updatedAt", updatedAt)
+        put("trimStartMs", trimStartMs); put("trimEndMs", trimEndMs); put("aspect", aspect); put("effect", effect)
+        put("speed", speed); put("rotation", rotation); put("volume", volume); put("transition", transition)
+        put("subtitleText", subtitleText); put("subtitleSize", subtitleSize); put("subtitleColor", subtitleColor)
+        put("fontUri", fontUri); put("logoUri", logoUri); put("logoKeyColor", logoKeyColor)
+        put("logoKeyStrength", logoKeyStrength); put("musicUri", musicUri); put("musicVolume", musicVolume)
         put("tracks", JSONArray().apply {
             tracks.forEach { track ->
                 put(JSONObject().apply {
@@ -103,6 +125,23 @@ data class VideoProject(
                 width = json.optInt("width", 1920),
                 height = json.optInt("height", 1080),
                 frameRate = json.optInt("frameRate", 24),
+                trimStartMs = json.optLong("trimStartMs"),
+                trimEndMs = json.optLong("trimEndMs"),
+                aspect = json.optString("aspect", "أصلي"),
+                effect = json.optString("effect", "أصلي"),
+                speed = json.optDouble("speed", 1.0).toFloat(),
+                rotation = json.optInt("rotation"),
+                volume = json.optDouble("volume", 1.0).toFloat(),
+                transition = json.optString("transition", "بدون"),
+                subtitleText = json.optString("subtitleText"),
+                subtitleSize = json.optInt("subtitleSize", 22),
+                subtitleColor = json.optString("subtitleColor", "أبيض"),
+                fontUri = json.optString("fontUri").takeIf { it.isNotBlank() },
+                logoUri = json.optString("logoUri").takeIf { it.isNotBlank() },
+                logoKeyColor = json.optString("logoKeyColor", "بدون"),
+                logoKeyStrength = json.optDouble("logoKeyStrength", 0.18).toFloat(),
+                musicUri = json.optString("musicUri").takeIf { it.isNotBlank() },
+                musicVolume = json.optDouble("musicVolume", 0.65).toFloat(),
                 tracks = tracks.ifEmpty { VideoProject(name = "مشروع").tracks },
                 updatedAt = json.optLong("updatedAt", System.currentTimeMillis())
             )
