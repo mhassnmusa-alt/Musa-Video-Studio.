@@ -43,6 +43,8 @@ data class VideoProject(
     val effect: String = "أصلي",
     val speed: Float = 1f,
     val rotation: Int = 0,
+    val flipHorizontal: Boolean = false,
+    val flipVertical: Boolean = false,
     val volume: Float = 1f,
     val transition: String = "بدون",
     val subtitleText: String = "",
@@ -66,7 +68,8 @@ data class VideoProject(
         put("id", id); put("name", name); put("width", width); put("height", height)
         put("frameRate", frameRate); put("updatedAt", updatedAt)
         put("trimStartMs", trimStartMs); put("trimEndMs", trimEndMs); put("aspect", aspect); put("effect", effect)
-        put("speed", speed); put("rotation", rotation); put("volume", volume); put("transition", transition)
+        put("speed", speed); put("rotation", rotation); put("flipHorizontal", flipHorizontal); put("flipVertical", flipVertical)
+        put("volume", volume); put("transition", transition)
         put("subtitleText", subtitleText); put("subtitleSize", subtitleSize); put("subtitleColor", subtitleColor)
         put("fontUri", fontUri); put("logoUri", logoUri); put("logoKeyColor", logoKeyColor)
         put("logoKeyStrength", logoKeyStrength); put("musicUri", musicUri); put("musicVolume", musicVolume)
@@ -131,6 +134,8 @@ data class VideoProject(
                 effect = json.optString("effect", "أصلي"),
                 speed = json.optDouble("speed", 1.0).toFloat(),
                 rotation = json.optInt("rotation"),
+                flipHorizontal = json.optBoolean("flipHorizontal"),
+                flipVertical = json.optBoolean("flipVertical"),
                 volume = json.optDouble("volume", 1.0).toFloat(),
                 transition = json.optString("transition", "بدون"),
                 subtitleText = json.optString("subtitleText"),
