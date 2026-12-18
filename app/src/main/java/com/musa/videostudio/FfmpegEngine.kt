@@ -167,6 +167,7 @@ object FfmpegEngine {
             subtitleFilter?.let { filters += it }
             filters += "trim=start=" + seconds(segment.startMs) + ":end=" + seconds(segment.endMs)
             filters += "setpts=PTS-STARTPTS"
+            filters += "settb=AVTB"
             filters += canvasFilters
             effect?.let { filters += it }
             graph += "[vin" + index + "]" + filters.joinToString(",") + "[v" + index + "]"
@@ -177,7 +178,23 @@ object FfmpegEngine {
                 audioLabels += "[a" + index + "]"
             }
         }
-        graph += videoLabels.joinToString("") + "concat=n=" + segments.size + ":v=1:a=0[basev]"
+        val transitionOn = s.transitionType != TransitionType.NONE && segments.size > 1 && s.transitionDurationMs > 0L
+        if (transitionOn) {
+            require(segments.all { it.endMs - it.startMs > s.transitionDurationMs }) { "مدة الانتقال يجب أن تكون أقصر من كل مقطع." }
+            var current = "v0"
+            var elapsed = segments[0].endMs - segments[0].startMs
+            for (i in 1 until segments.size) {
+                val next = "vx" + i
+                val offset = (elapsed - s.transitionDurationMs).coerceAtLeast(0L)
+                graph += "[" + current + "][v" + i + "]xfade=transition=" + s.transitionType.ffmpeg +
+                    ":duration=" + seconds(s.transitionDurationMs) + ":offset=" + seconds(offset) + "[" + next + "]"
+                current = next
+                elapsed += (segments[i].endMs - segments[i].startMs) - s.transitionDurationMs
+            }
+            graph += "[" + current + "]null[basev]"
+        } else {
+            graph += videoLabels.joinToString("") + "concat=n=" + segments.size + ":v=1:a=0[basev]"
+        }
         val needsFade = s.fadeInMs > 0L || s.fadeOutMs > 0L
         if (needsFade) {
             val fades = mutableListOf<String>()
@@ -190,7 +207,17 @@ object FfmpegEngine {
             graph += "[" + logoIndex + ":v]scale=iw*" + s.logoSizePercent + "/100:-1,format=rgba,colorchannelmixer=aa=" + s.logoOpacity + "[logo]"
             graph += "[" + baseVideo + "][logo]overlay=x=(W-w)*" + s.logoXPercent + "/100:y=(H-h)*" + s.logoYPercent + "/100:shortest=1[vout]"
         } else graph += "[" + baseVideo + "]null[vout]"
-        if (hasOriginalAudio) graph += audioLabels.joinToString("") + "concat=n=" + segments.size + ":v=0:a=1[srca]"
+        if (hasOriginalAudio) {
+            if (transitionOn) {
+                var currentAudio = "a0"
+                for (i in 1 until segments.size) {
+                    val next = "ax" + i
+                    graph += "[" + currentAudio + "][a" + i + "]acrossfade=d=" + seconds(s.transitionDurationMs) + ":c1=tri:c2=tri[" + next + "]"
+                    currentAudio = next
+                }
+                graph += "[" + currentAudio + "]anull[srca]"
+            } else graph += audioLabels.joinToString("") + "concat=n=" + segments.size + ":v=0:a=1[srca]"
+        }
         if (hasMusic && hasOriginalAudio) {
             graph += "[srca]volume=" + s.sourceAudioVolume + "[original]"
             graph += "[" + musicIndex + ":a]volume=" + s.addedAudioVolume + "[music]"
@@ -216,6 +243,7 @@ object FfmpegEngine {
         require(s.subtitleColor.matches(Regex("[0-9A-Fa-f]{6}"))) { "لون الترجمة يجب أن يكون ست خانات HEX." }
         require(s.logoSizePercent in 1..100 && s.logoXPercent in 0..100 && s.logoYPercent in 0..100) { "موضع أو حجم الشعار غير صالح." }
         require(s.logoOpacity in 0f..1f && s.addedAudioVolume in 0f..3f && s.sourceAudioVolume in 0f..3f) { "مستوى الصوت أو شفافية الشعار غير صالح." }
+        require(s.transitionDurationMs in 0L..10_000L) { "مدة الانتقال غير صالحة." }
         s.subtitleFile?.let { require(it.isFile) { "ملف الترجمة غير موجود." } }
         s.logoFile?.let { require(it.isFile) { "ملف الشعار غير موجود." } }
         s.audioFile?.let { require(it.isFile) { "ملف الصوت غير موجود." } }
