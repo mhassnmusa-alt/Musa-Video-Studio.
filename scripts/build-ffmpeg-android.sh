@@ -29,7 +29,48 @@ cmake --install "$WORK/svt-build"
 test -s "$PREFIX/lib/libSvtAv1Enc.a"
 test -s "$PREFIX/lib/pkgconfig/SvtAv1Enc.pc"
 
-# Cross-compile FFmpeg and link the official SVT-AV1 library into its binary.
+# Build FreeType, FriBidi, HarfBuzz and libass so FFmpeg can burn styled ASS/SRT
+# subtitles and discover user-imported fonts from the app's private fonts directory.
+git clone --depth 1 --branch VER-2-13-3 https://gitlab.freedesktop.org/freetype/freetype.git "$WORK/freetype"
+cmake -S "$WORK/freetype" -B "$WORK/freetype-build" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+  -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+  -DFT_DISABLE_ZLIB=TRUE -DFT_DISABLE_BZIP2=TRUE -DFT_DISABLE_PNG=TRUE
+cmake --build "$WORK/freetype-build" --parallel 2
+cmake --install "$WORK/freetype-build"
+
+git clone --depth 1 --branch v1.0.16 https://github.com/fribidi/fribidi.git "$WORK/fribidi"
+cd "$WORK/fribidi"
+autoreconf -fi
+./configure --host=aarch64-linux-android --prefix="$PREFIX" --disable-shared --enable-static
+make -j2
+make install
+
+git clone --depth 1 --branch 10.2.0 https://github.com/harfbuzz/harfbuzz.git "$WORK/harfbuzz"
+cmake -S "$WORK/harfbuzz" -B "$WORK/harfbuzz-build" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+  -DCMAKE_PREFIX_PATH="$PREFIX" -DBUILD_SHARED_LIBS=OFF \
+  -DHB_BUILD_UTILS=OFF -DHB_BUILD_SUBSET=OFF -DHB_HAVE_FREETYPE=ON \
+  -DHB_HAVE_GLIB=OFF -DHB_HAVE_ICU=OFF -DHB_HAVE_GRAPHITE=OFF
+cmake --build "$WORK/harfbuzz-build" --parallel 2
+cmake --install "$WORK/harfbuzz-build"
+
+git clone --depth 1 --branch 0.17.3 https://github.com/libass/libass.git "$WORK/libass"
+cmake -S "$WORK/libass" -B "$WORK/libass-build" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+  -DCMAKE_PREFIX_PATH="$PREFIX" -DBUILD_SHARED_LIBS=OFF \
+  -DFONTCONFIG=OFF -DFREETYPE=ON -DFRIBIDI=ON -DHARFBUZZ=ON \
+  -DREQUIRE_HARFBUZZ=ON -DREQUIRE_FRIBIDI=ON -DENABLE_TESTS=OFF
+cmake --build "$WORK/libass-build" --parallel 2
+cmake --install "$WORK/libass-build"
+
+# Cross-compile FFmpeg and link SVT-AV1 plus libass into its binary.
 git clone --depth 1 --branch n8.1 https://github.com/FFmpeg/FFmpeg.git "$WORK/FFmpeg"
 export CC="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang"
 export CXX="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang++"
@@ -54,13 +95,14 @@ cd "$WORK/FFmpeg"
   --nm="$NM" --ranlib="$RANLIB" --strip="$STRIP" \
   --pkg-config=pkg-config --pkg-config-flags=--static \
   --enable-static --disable-shared --enable-pic \
-  --enable-libsvtav1 --disable-doc --disable-debug \
+  --enable-libsvtav1 --enable-libass --disable-doc --disable-debug \
   --disable-ffplay --disable-ffprobe \
   --extra-cflags="-I$PREFIX/include" \
   --extra-ldflags="-L$PREFIX/lib -Wl,-z,max-page-size=16384" \
   --extra-libs="-lc++_static -lm -ldl -llog"
 
 grep -q '^#define CONFIG_LIBSVTAV1_ENCODER 1' config_components.h
+grep -q '^#define CONFIG_ASS_FILTER 1' config_components.h
 make -j2
 make install
 
