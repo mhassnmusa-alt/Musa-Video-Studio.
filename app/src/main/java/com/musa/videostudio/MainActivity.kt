@@ -140,9 +140,32 @@ class MainActivity:ComponentActivity(){
       val src=source;val h=height.toIntOrNull();val c=crf.toIntOrNull()
       if(src==null)status="استورد فيديو أولاً" else if(h==null||h !in 144..4320||c==null||c !in 0..63)status="قيمة الدقة أو CRF غير صحيحة" else{
        running=true;exportProgress=0f;status="التحقق من مرمّز SVT-AV1…";val out=File(ctx.cacheDir,"musa_export.mp4")
-       FfmpegEngine.checkSvtAv1(ctx){ok,msg->encoder=msg;if(!ok){running=false;status=msg}else val subFile=if(subtitle.isNotBlank()){val ext=subtitleName.substringAfterLast(".","srt").lowercase().let{if(it in listOf("srt","ass","ssa","vtt"))it else "srt"};File(ctx.cacheDir,"musa_subtitle.$ext").apply{writeText(subtitle,Charsets.UTF_8)}}else null
-       val startMs=trimStart.toLongOrNull()?:0L;val endMs=trimEnd.toLongOrNull()
-       if(startMs<0L||(endMs!=null&&endMs<=startMs)){running=false;status="نطاق القص غير صالح"}else FfmpegEngine.export(ctx,src,out,mode,h,c,{fraction->exportProgress=fraction},{success,result->running=false;if(success)exportProgress=1f;status=result;if(success)savePick.launch("MusaVideoStudio.mp4")},RenderSettings(trimStartMs=startMs,trimEndMs=endMs,subtitleFile=subFile,fontsDirectory=File(ctx.filesDir,"fonts"),subtitleSize=fontSize.toIntOrNull()?.coerceIn(8,160)?:42,subtitleMarginV=subY.toIntOrNull()?.coerceIn(0,2000)?:70,logoFile=logoFile,logoSizePercent=logoSize.toIntOrNull()?.coerceIn(1,100)?:18,logoXPercent=logoX.toIntOrNull()?.coerceIn(0,100)?:90,logoYPercent=logoY.toIntOrNull()?.coerceIn(0,100)?:8,audioFile=audioFile,canvasRatio=canvasRatio,canvasFit=canvasFit))}
+       FfmpegEngine.checkSvtAv1(ctx){ok,msg->
+        encoder=msg
+        if(!ok){running=false;status=msg}else{
+         val subFile=if(subtitle.isNotBlank()){
+          val ext=subtitleName.substringAfterLast(".","srt").lowercase().let{if(it in listOf("srt","ass","ssa","vtt"))it else "srt"}
+          File(ctx.cacheDir,"musa_subtitle.$ext").apply{writeText(subtitle,Charsets.UTF_8)}
+         }else null
+         val startMs=trimStart.toLongOrNull()?:0L
+         val endMs=trimEnd.toLongOrNull()
+         if(startMs<0L||(endMs!=null&&endMs<=startMs)){running=false;status="نطاق القص غير صالح"}
+         else FfmpegEngine.export(ctx,src,out,mode,h,c,{fraction->exportProgress=fraction},{success,result->
+          running=false
+          if(success)exportProgress=1f
+          status=result
+          if(success)savePick.launch("MusaVideoStudio.mp4")
+         },RenderSettings(
+          trimStartMs=startMs,trimEndMs=endMs,subtitleFile=subFile,fontsDirectory=File(ctx.filesDir,"fonts"),
+          subtitleSize=fontSize.toIntOrNull()?.coerceIn(8,160)?:42,
+          subtitleMarginV=subY.toIntOrNull()?.coerceIn(0,2000)?:70,
+          logoFile=logoFile,logoSizePercent=logoSize.toIntOrNull()?.coerceIn(1,100)?:18,
+          logoXPercent=logoX.toIntOrNull()?.coerceIn(0,100)?:90,
+          logoYPercent=logoY.toIntOrNull()?.coerceIn(0,100)?:8,
+          audioFile=audioFile,canvasRatio=canvasRatio,canvasFit=canvasFit
+         ))
+        }
+       }
       }
      },enabled=!running,modifier=Modifier.fillMaxWidth()){Text("ابدأ تصدير AV1")};if(running || exportProgress>0f){Column(verticalArrangement=Arrangement.spacedBy(6.dp)){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(if(running)"جارٍ التصدير" else if(exportProgress>=1f)"اكتمل التصدير" else "آخر عملية تصدير",color=Color.White,fontSize=12.sp);Text("${(exportProgress*100).toInt()}%",color=Color(0xFF42A5F5),fontWeight=FontWeight.Bold)};LinearProgressIndicator(progress={exportProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(8.dp),color=Color(0xFF2196F3),trackColor=Color(0xFF26384D),strokeCap= androidx.compose.ui.graphics.StrokeCap.Round)}};if(running){OutlinedButton(onClick={FfmpegEngine.cancel();running=false;status="تم طلب الإلغاء"},modifier=Modifier.fillMaxWidth()){Text("إلغاء")}}}}
      item{Text(status,color=Color.LightGray,fontSize=12.sp)}
