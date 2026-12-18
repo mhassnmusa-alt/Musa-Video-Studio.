@@ -38,6 +38,9 @@ class FfmpegExportEngine(private val context: Context) {
             val input = File(context.cacheDir, "musa_input_${System.nanoTime()}.mp4")
             val outputDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
             val output = File(outputDir, "AllVideo_${System.currentTimeMillis()}.mp4")
+            var subtitleFile: File? = null
+            var logoFile: File? = null
+            var fontFile: File? = null
             try {
                 context.contentResolver.openInputStream(source)?.use { src -> input.outputStream().use { dst -> src.copyTo(dst) } }
                     ?: throw IllegalStateException("تعذر فتح الفيديو.")
@@ -54,8 +57,12 @@ class FfmpegExportEngine(private val context: Context) {
                 val hasEdits = trimStartMs > 0L || (trimEndMs > 0L && trimEndMs < duration * 1000.0 - 500.0) ||
                     aspect != "أصلي" || subtitleText.isNotBlank() || fontUri != null || logoUri != null
                 if (profile.parallelParts <= 1 || hasEdits) {
-                    val subtitleFile = if (subtitleText.isNotBlank()) File(context.cacheDir, "allvideo_subtitles_${System.nanoTime()}.srt").apply { writeText(subtitleText) } else null
-                    val logoFile = logoUri?.let { uri -> File(context.cacheDir, "allvideo_logo_${System.nanoTime()}.png").also { target ->
+                    val subtitleFile = if (subtitleText.isNotBlank()) {
+                        val normalized = subtitleText.trimStart().removePrefix("\uFEFF")
+                        if (!normalized.contains("-->")) throw IllegalArgumentException("حرق الترجمة يدعم SRT حالياً؛ حوّل الملف إلى SRT أولاً.")
+                        File(context.cacheDir, "allvideo_subtitles_${System.nanoTime()}.srt").apply { writeText(normalized) }
+                    } else null
+                    val logoFile = logoUri?.let { uri -> File(context.cacheDir, "allvideo_logo_${System.nanoTime()}.img").also { target ->
                         context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
                     } }
                     val fontFile = fontUri?.let { uri -> File(context.cacheDir, "allvideo_font_${System.nanoTime()}" + (uri.lastPathSegment?.substringAfterLast('.', "")?.let { if (it.isNotBlank()) ".$it" else ".ttf" } ?: ".ttf")).also { target ->
@@ -73,6 +80,10 @@ class FfmpegExportEngine(private val context: Context) {
                         else -> "scale=-2:$height:flags=lanczos"
                     }
                     val subtitleFilter = subtitleFile?.let { file ->
+                        val filterProbe = FFmpegKit.execute("-hide_banner -filters")
+                        if (!ReturnCode.isSuccess(filterProbe.returnCode) || !Regex("\\s subtitles\\s").containsMatchIn(filterProbe.output.orEmpty())) {
+                            throw IllegalStateException("مكتبة FFmpeg لا تحتوي مرشح subtitles/libass؛ تعذر حرق الترجمة.")
+                        }
                         val escaped = file.absolutePath.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
                         val fontDir = fontFile?.parentFile?.absolutePath?.replace("\\", "\\\\")?.replace(":", "\\:")
                         val color = if (subtitleColor == "أصفر") "&H0000FFFF" else "&H00FFFFFF"
@@ -80,12 +91,13 @@ class FfmpegExportEngine(private val context: Context) {
                             ":force_style='FontSize=$subtitleSize,PrimaryColour=$color,Outline=1,Shadow=0'"
                     }
                     val filters = listOfNotNull(aspectFilter, subtitleFilter).joinToString(",")
+                    val clipDuration = endSec - startSec
                     val cmd = if (logoFile != null) {
-                        "-y -ss $startSec -to $endSec -i ${quote(input.path)} -i ${quote(logoFile.path)} " +
+                        "-y -ss $startSec -i ${quote(input.path)} -t $clipDuration -i ${quote(logoFile.path)} " +
                             "-filter_complex \"[0:v]$filters[base];[1:v]scale=iw*0.18:-1[mark];[base][mark]overlay=W-w-24:H-h-24[v]\" " +
                             "-map \"[v]\" -map 0:a? -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
                     } else {
-                        "-y -ss $startSec -to $endSec -i ${quote(input.path)} -vf \"$filters\" -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
+                        "-y -ss $startSec -i ${quote(input.path)} -t $clipDuration -vf \"$filters\" -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
                     }
                     // When edits are active, render them in one FFmpeg pass; parallel mode is reserved for untouched source encoding.
                     FFmpegKit.executeAsync(cmd, { session ->
@@ -94,13 +106,14 @@ class FfmpegExportEngine(private val context: Context) {
                         input.delete(); subtitleFile?.delete(); logoFile?.delete(); fontFile?.delete(); running.set(false)
                         complete(Result(ok, if (ok) output else null, if (ok) "اكتمل تصدير AV1" else "فشل FFmpeg: ${session.failStackTrace ?: session.output.orEmpty().takeLast(1200)}"))
                     }, { }, { stats: Statistics ->
-                        progress((stats.time.toFloat() / (duration.toFloat() * 1000f)).coerceIn(0f, 0.99f))
+                        progress((stats.time.toFloat() / ((endSec - startSec).toFloat() * 1000f)).coerceIn(0f, 0.99f))
                     })
                 } else {
                     runParallel(input, output, height, crf, duration, profile.parallelParts, progress, complete)
                 }
             } catch (e: Exception) {
-                input.delete(); output.delete(); running.set(false)
+                input.delete(); output.delete(); subtitleFile?.delete(); logoFile?.delete(); fontFile?.delete()
+                running.set(false)
                 complete(Result(false, null, e.message ?: "حدث خطأ أثناء التصدير."))
             }
         }.start()
