@@ -91,6 +91,19 @@ fun AllVideoStudioApp() {
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
 
+    LaunchedEffect(project.id) {
+        val savedClip = project.tracks.firstOrNull { it.kind == TrackKind.VIDEO }?.clips?.lastOrNull()
+        if (savedClip != null) {
+            val savedUri = runCatching { Uri.parse(savedClip.sourceUri) }.getOrNull()
+            if (savedUri != null) {
+                videoUri = savedUri
+                exoPlayer.setMediaItem(MediaItem.fromUri(savedUri))
+                exoPlayer.prepare()
+                exoPlayer.pause()
+            }
+        }
+    }
+
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
