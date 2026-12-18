@@ -12,6 +12,7 @@ enum class CanvasRatio(val label: String, val ratio: Float?) {
 }
 
 enum class CanvasFit { FIT, FILL }
+enum class VideoEffect(val label: String) { NONE("بدون مؤثر"), GRAYSCALE("أبيض وأسود"), SEPIA("سيبيا"), VINTAGE("قديم"), SHARPEN("زيادة الحدة"), BLUR("ضبابي") }
 
 data class RenderSegment(val startMs: Long, val endMs: Long)
 
@@ -36,10 +37,13 @@ data class RenderSettings(
     val addedAudioVolume: Float = 1f,
     val sourceAudioVolume: Float = 1f,
     val canvasRatio: CanvasRatio = CanvasRatio.ORIGINAL,
-    val canvasFit: CanvasFit = CanvasFit.FIT
+    val canvasFit: CanvasFit = CanvasFit.FIT,
+    val videoEffect: VideoEffect = VideoEffect.NONE,
+    val fadeInMs: Long = 0L,
+    val fadeOutMs: Long = 0L
 ) {
     fun hasAdvancedEdits(): Boolean =
         trimStartMs > 0L || (trimEndMs != null && trimEndMs > trimStartMs) || timelineSegments.isNotEmpty() ||
             subtitleFile?.isFile == true || logoFile?.isFile == true || audioFile?.isFile == true ||
-            canvasRatio != CanvasRatio.ORIGINAL || sourceAudioVolume != 1f
+            canvasRatio != CanvasRatio.ORIGINAL || sourceAudioVolume != 1f || videoEffect != VideoEffect.NONE || fadeInMs > 0L || fadeOutMs > 0L
 }
