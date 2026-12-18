@@ -63,6 +63,7 @@ fun AllVideoStudioApp() {
     var subtitleColor by remember { mutableStateOf("أبيض") }
     var aspect by remember { mutableStateOf("أصلي") }
     var effect by remember { mutableStateOf("أصلي") }
+    var playbackSpeed by remember { mutableFloatStateOf(1f) }
     var tool by remember { mutableStateOf("قص") }
     var status by remember { mutableStateOf("أنشئ مشروعاً ثم استورد فيديو للبدء") }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -291,7 +292,7 @@ fun AllVideoStudioApp() {
                 }
 
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("قص", "تقسيم", "نسبة الشاشة", "مؤثرات", "ترجمة", "الخطوط", "الشعار", "انتقالات", "صوت").forEach { label ->
+                    listOf("قص", "تقسيم", "نسبة الشاشة", "السرعة", "مؤثرات", "ترجمة", "الخطوط", "الشعار", "انتقالات", "صوت").forEach { label ->
                         FilterChip(selected = tool == label, onClick = { tool = label }, label = { Text(label) })
                     }
                 }
@@ -333,6 +334,16 @@ fun AllVideoStudioApp() {
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf("أصلي", "16:9", "9:16", "1:1", "4:3", "21:9").forEach { r -> FilterChip(selected = aspect == r, onClick = { aspect = r }, label = { Text(r) }) }
                                 }
+                            }
+                            "السرعة" -> {
+                                Text("سرعة الفيديو والصوت: ${"%.2f".format(playbackSpeed)}x", fontWeight = FontWeight.Bold)
+                                Slider(value = playbackSpeed, onValueChange = { playbackSpeed = it }, valueRange = 0.5f..2f, steps = 5)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("0.5x بطيء", color = Color.LightGray, fontSize = 10.sp)
+                                    Text("1x طبيعي", color = Color.LightGray, fontSize = 10.sp)
+                                    Text("2x سريع", color = Color.LightGray, fontSize = 10.sp)
+                                }
+                                Text("تغيير السرعة يُطبّق على الفيديو والصوت عند التصدير. المعاينة الحية للسرعة قيد الربط.", color = Color.LightGray, fontSize = 10.sp)
                             }
                             "مؤثرات" -> {
                                 Text("مؤثرات الصورة وتدرج الألوان", fontWeight = FontWeight.Bold)
@@ -418,7 +429,7 @@ fun AllVideoStudioApp() {
                             videoUri!!, profile, height, crf,
                             trimStartMs = trimStart, trimEndMs = trimEnd, aspect = aspect,
                             subtitleText = subtitleText, subtitleSize = subtitleSize.toInt(), subtitleColor = subtitleColor,
-                            fontUri = fontUri, logoUri = logoUri, effect = effect,
+                            fontUri = fontUri, logoUri = logoUri, effect = effect, speed = playbackSpeed,
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
                                 exportBusy = false
