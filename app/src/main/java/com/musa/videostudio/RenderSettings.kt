@@ -13,10 +13,13 @@ enum class CanvasRatio(val label: String, val ratio: Float?) {
 
 enum class CanvasFit { FIT, FILL }
 
-data class RenderSegment(val startMs: Long, val endMs: Long)\n\n/** Non-destructive render options. Defaults preserve the existing standard AV1 presets. */
+data class RenderSegment(val startMs: Long, val endMs: Long)
+
+/** Non-destructive render options. Defaults preserve the existing standard AV1 presets. */
 data class RenderSettings(
     val trimStartMs: Long = 0L,
-    val trimEndMs: Long? = null,\n    val timelineSegments: List<RenderSegment> = emptyList(),
+    val trimEndMs: Long? = null,
+    val timelineSegments: List<RenderSegment> = emptyList(),
     val subtitleFile: File? = null,
     val fontsDirectory: File? = null,
     val subtitleSize: Int = 42,
