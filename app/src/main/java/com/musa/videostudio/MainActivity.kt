@@ -158,7 +158,7 @@ class MainActivity:ComponentActivity(){
        Card(colors=CardDefaults.cardColors(containerColor=if(clip.id==selectedClipId)Color(0xFF293B59) else Color(0xFF101722)),modifier=Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
          Column(Modifier.weight(1f)){Text("مقطع ${index+1}",fontWeight=FontWeight.Bold);Text("${clip.sourceInMs} – ${clip.sourceOutMs} ms",fontSize=10.sp,color=Color.LightGray)}
-         RadioButton(selected=clip.id==selectedClipId,onClick={selectedClipId=clip.id})
+         RadioButton(selected=clip.id==selectedClipId,onClick={selectedClipId=clip.id;player.seekTo(clip.sourceInMs)})
         }
        }
       }
@@ -199,7 +199,7 @@ class MainActivity:ComponentActivity(){
        OutlinedButton(onClick={subtitleCues=subtitleCues.toMutableList().also{it.removeAt(selectedCueIndex)};subtitle=SubtitleParser.toSrt(subtitleCues);subtitleName="edited.srt";selectedCueIndex=-1;status="تم حذف مقطع الترجمة"},modifier=Modifier.weight(1f)){Text("حذف المقطع")}
       }
      }
-     OutlinedTextField(subtitle,{subtitle=it},modifier=Modifier.fillMaxWidth().height(140.dp),label={Text("تعديل نص الترجمة")});Button(onClick={fontPick.launch(arrayOf("*/*"))},modifier=Modifier.fillMaxWidth()){Text("استيراد وتثبيت خط")};Text("الخط النشط: $fontName",color=Color.LightGray,fontSize=11.sp)
+     OutlinedTextField(subtitle,{subtitle=it;subtitleCues=SubtitleParser.parse(it,subtitleName);selectedCueIndex=-1},modifier=Modifier.fillMaxWidth().height(140.dp),label={Text("تعديل نص الترجمة")});Button(onClick={fontPick.launch(arrayOf("*/*"))},modifier=Modifier.fillMaxWidth()){Text("استيراد وتثبيت خط")};Text("الخط النشط: $fontName",color=Color.LightGray,fontSize=11.sp)
      Text("معاينة الخط العربي: موسى ستوديو لتحرير الفيديو",fontFamily=importedFontFamily,fontSize=fontSize.toIntOrNull()?.coerceIn(8,96)?.sp?:20.sp,color=Color.White)
      NumField("حجم الخط",fontSize){fontSize=it};NumField("موضع الترجمة (MarginV)",subY){subY=it};NumField("لون الترجمة HEX دون #",subtitleColor){subtitleColor=it};Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=subtitleBold,onCheckedChange={subtitleBold=it});Text("خط عريض")};Text("سيتم حرق ملف الترجمة أثناء التصدير باستخدام الخطوط الموجودة في مجلد fonts.",fontSize=11.sp,color=Color.LightGray)}}
      item{PanelCard("الشعار والصوت"){OutlinedButton(onClick={logoPick.launch(arrayOf("image/*"))},modifier=Modifier.fillMaxWidth()){Text("إضافة شعار")};Text(logoName,color=Color.LightGray,fontSize=11.sp)
