@@ -62,6 +62,8 @@ class MainActivity:ComponentActivity(){
  var crf by remember{mutableStateOf("36")}
  var fontSize by remember{mutableStateOf("42")}
  var subY by remember{mutableStateOf("88")}
+ var subtitleColor by remember{mutableStateOf("FFFFFF")}
+ var subtitleBold by remember{mutableStateOf(false)}
  var logoSize by remember{mutableStateOf("18")}
  var logoX by remember{mutableStateOf("90")}
  var logoY by remember{mutableStateOf("8")}
@@ -116,7 +118,7 @@ class MainActivity:ComponentActivity(){
      subtitleCues.take(3).forEach{cue->Text("${cue.startMs}–${cue.endMs} ms  ${cue.text}",fontSize=11.sp,color=Color.LightGray)}
      OutlinedTextField(subtitle,{subtitle=it},modifier=Modifier.fillMaxWidth().height(140.dp),label={Text("تعديل نص الترجمة")});Button(onClick={fontPick.launch(arrayOf("*/*"))},modifier=Modifier.fillMaxWidth()){Text("استيراد وتثبيت خط")};Text("الخط النشط: $fontName",color=Color.LightGray,fontSize=11.sp)
      Text("معاينة الخط العربي: موسى ستوديو لتحرير الفيديو",fontFamily=importedFontFamily,fontSize=fontSize.toIntOrNull()?.coerceIn(8,96)?.sp?:20.sp,color=Color.White)
-     NumField("حجم الخط",fontSize){fontSize=it};NumField("موضع الترجمة %",subY){subY=it};Text("سيتم حرق ملف الترجمة أثناء التصدير باستخدام الخطوط الموجودة في مجلد fonts.",fontSize=11.sp,color=Color.LightGray)}}
+     NumField("حجم الخط",fontSize){fontSize=it};NumField("موضع الترجمة (MarginV)",subY){subY=it};NumField("لون الترجمة HEX دون #",subtitleColor){subtitleColor=it};Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=subtitleBold,onCheckedChange={subtitleBold=it});Text("خط عريض")};Text("سيتم حرق ملف الترجمة أثناء التصدير باستخدام الخطوط الموجودة في مجلد fonts.",fontSize=11.sp,color=Color.LightGray)}}
      item{PanelCard("الشعار والصوت"){OutlinedButton(onClick={logoPick.launch(arrayOf("image/*"))},modifier=Modifier.fillMaxWidth()){Text("إضافة شعار")};Text(logoName,color=Color.LightGray,fontSize=11.sp)
      OutlinedButton(onClick={
       val f=logoFile
@@ -159,6 +161,7 @@ class MainActivity:ComponentActivity(){
           trimStartMs=startMs,trimEndMs=endMs,subtitleFile=subFile,fontsDirectory=File(ctx.filesDir,"fonts"),
           subtitleSize=fontSize.toIntOrNull()?.coerceIn(8,160)?:42,
           subtitleMarginV=subY.toIntOrNull()?.coerceIn(0,2000)?:70,
+          subtitleFontName=fontName.substringBeforeLast("."),subtitleColor=subtitleColor,subtitleBold=subtitleBold,
           logoFile=logoFile,logoSizePercent=logoSize.toIntOrNull()?.coerceIn(1,100)?:18,
           logoXPercent=logoX.toIntOrNull()?.coerceIn(0,100)?:90,
           logoYPercent=logoY.toIntOrNull()?.coerceIn(0,100)?:8,
