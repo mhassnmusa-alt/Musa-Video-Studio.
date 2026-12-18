@@ -29,7 +29,7 @@ class FfmpegExportEngine(private val context: Context) {
     fun exportAv1(source: Uri, profile: Profile, customHeight: Int, customCrf: Int,
                   trimStartMs: Long = 0L, trimEndMs: Long = 0L, aspect: String = "أصلي",
                   subtitleText: String = "", subtitleSize: Int = 22, subtitleColor: String = "أبيض",
-                  fontUri: Uri? = null, logoUri: Uri? = null,
+                  fontUri: Uri? = null, logoUri: Uri? = null, effect: String = "أصلي",
                   progress: (Float) -> Unit, complete: (Result) -> Unit) {
         if (!running.compareAndSet(false, true)) {
             complete(Result(false, null, "هناك عملية تصدير قيد التنفيذ.")); return
@@ -55,7 +55,7 @@ class FfmpegExportEngine(private val context: Context) {
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
                 val hasEdits = trimStartMs > 0L || (trimEndMs > 0L && trimEndMs < duration * 1000.0 - 500.0) ||
-                    aspect != "أصلي" || subtitleText.isNotBlank() || fontUri != null || logoUri != null
+                    aspect != "أصلي" || effect != "أصلي" || subtitleText.isNotBlank() || fontUri != null || logoUri != null
                 if (profile.parallelParts <= 1 || hasEdits) {
                     subtitleFile = if (subtitleText.isNotBlank()) {
                         val normalized = subtitleText.trimStart().removePrefix("\uFEFF")
@@ -82,6 +82,15 @@ class FfmpegExportEngine(private val context: Context) {
                         "21:9" -> "scale=1920:823:force_original_aspect_ratio=decrease,pad=1920:823:(ow-iw)/2:(oh-ih)/2"
                         else -> "scale=-2:$height:flags=lanczos"
                     }
+                    val effectFilter = when (effect) {
+                        "رمادي" -> "hue=s=0"
+                        "سيبيا" -> "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131"
+                        "ألوان زاهية" -> "eq=saturation=1.35:contrast=1.08"
+                        "سينمائي" -> "eq=contrast=1.12:saturation=0.85:brightness=-0.02"
+                        "ضبابي" -> "gblur=sigma=8"
+                        "حدة" -> "unsharp=5:5:1.0:5:5:0.0"
+                        else -> null
+                    }
                     val subtitleFilter = subtitleFile?.let { file ->
                         val filterProbe = FFmpegKit.execute("-hide_banner -filters")
                         if (!ReturnCode.isSuccess(filterProbe.returnCode) || !Regex("\\s subtitles\\s").containsMatchIn(filterProbe.output.orEmpty())) {
@@ -93,7 +102,7 @@ class FfmpegExportEngine(private val context: Context) {
                         "subtitles='$escaped'" + (fontDir?.let { ":fontsdir='$it'" } ?: "") +
                             ":force_style='FontSize=$subtitleSize,PrimaryColour=$color\\,Outline=1\\,Shadow=0'"
                     }
-                    val filters = listOfNotNull(aspectFilter, subtitleFilter).joinToString(",")
+                    val filters = listOfNotNull(aspectFilter, effectFilter, subtitleFilter).joinToString(",")
                     val clipDuration = endSec - startSec
                     val cmd = if (logoFile != null) {
                         "-y -ss $startSec -i ${quote(input.path)} -i ${quote(logoFile.path)} -t $clipDuration " +
