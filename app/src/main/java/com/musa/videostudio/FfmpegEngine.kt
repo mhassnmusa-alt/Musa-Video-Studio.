@@ -88,16 +88,19 @@ object FfmpegEngine {
                     // Advanced timeline filters use one continuous render to preserve exact subtitle,
                     // trim, overlay and audio timestamps. Plain parallel presets retain parallel encoding.
                     val durationMs = probeDuration(exe, input)
-                    val timeline = settings.timelineSegments.mapNotNull { segment ->
-                        if (segment.startMs >= 0L && segment.endMs > segment.startMs && segment.endMs <= durationMs) segment else null
-                    }
-                    if (settings.timelineSegments.isNotEmpty()) {
-                        require(timeline.isNotEmpty()) { "لا توجد مقاطع صالحة للتصدير بعد تطبيق القص." }
+                    val sourceDurations = mutableMapOf(input.absolutePath to durationMs)
+                    val timeline = settings.timelineSegments.map { segment ->
+                        val sourceFile = File(segment.sourcePath?.takeIf { it.isNotBlank() } ?: input.absolutePath)
+                        require(sourceFile.isFile && sourceFile.length() > 0L) { "ملف أحد مقاطع المخطط الزمني غير موجود." }
+                        val sourceDuration = sourceDurations.getOrPut(sourceFile.absolutePath) { probeDuration(exe, sourceFile) }
+                        require(segment.startMs >= 0L && segment.endMs > segment.startMs && segment.endMs <= sourceDuration) {
+                            "نطاق أحد المقاطع يتجاوز مدة ملفه المصدر."
+                        }
+                        segment.copy(sourcePath = sourceFile.absolutePath)
                     }
                     val renderDuration: Long
                     val args: List<String>
                     if (timeline.isNotEmpty()) {
-                        require(timeline.all { it.startMs >= 0L && it.endMs > it.startMs && it.endMs <= durationMs }) { "مقطع زمني خارج مدة الفيديو." }
                         val rawDuration = timeline.sumOf { it.endMs - it.startMs }
                         val transitionCount = if (settings.transitionType != TransitionType.NONE && timeline.size > 1) timeline.size - 1 else 0
                         if (transitionCount > 0) require(timeline.all { it.endMs - it.startMs > settings.transitionDurationMs }) { "مدة الانتقال يجب أن تكون أقصر من كل مقطع." }
@@ -128,16 +131,23 @@ object FfmpegEngine {
         exe: File, input: File, output: File, height: Int, crf: Int,
         s: RenderSettings, segments: List<RenderSegment>, totalMs: Long
     ): List<String> {
-        val args = mutableListOf(exe.absolutePath, "-y", "-hide_banner", "-i", input.absolutePath)
+        val segmentFiles = segments.map { File(it.sourcePath?.takeIf { path -> path.isNotBlank() } ?: input.absolutePath).absoluteFile }
+        val uniqueFiles = segmentFiles.distinctBy { it.absolutePath }
+        val inputIndex = uniqueFiles.mapIndexed { index, file -> file.absolutePath to index }.toMap()
+        val audioByPath = uniqueFiles.associate { it.absolutePath to hasAudio(exe, it) }
+        val hasOriginalAudio = segments.indices.any { audioByPath[segmentFiles[it].absolutePath] == true }
         val hasLogo = s.logoFile?.isFile == true
         val hasMusic = s.audioFile?.isFile == true
-        val hasOriginalAudio = hasAudio(exe, input)
-        val logoIndex = 1
-        val musicIndex = if (hasLogo) 2 else 1
-        if (hasLogo) { if (s.logoFile!!.extension.equals("gif", true)) args += listOf("-stream_loop", "-1", "-i", s.logoFile.absolutePath) else args += listOf("-loop", "1", "-i", s.logoFile.absolutePath) }
-        if (hasMusic) {
-            args += listOf("-stream_loop", "-1", "-i", s.audioFile!!.absolutePath)
+        val logoIndex = uniqueFiles.size
+        val musicIndex = logoIndex + if (hasLogo) 1 else 0
+        val args = mutableListOf(exe.absolutePath, "-y", "-hide_banner")
+        uniqueFiles.forEach { args += listOf("-i", it.absolutePath) }
+        if (hasLogo) {
+            if (s.logoFile!!.extension.equals("gif", true)) args += listOf("-stream_loop", "-1", "-i", s.logoFile.absolutePath)
+            else args += listOf("-loop", "1", "-i", s.logoFile.absolutePath)
         }
+        if (hasMusic) args += listOf("-stream_loop", "-1", "-i", s.audioFile!!.absolutePath)
+
         val ratio = s.canvasRatio.ratio
         val canvasFilters = if (ratio == null) listOf("scale=-2:" + height + ":flags=lanczos") else {
             val width = even((height * ratio).toInt())
@@ -169,13 +179,24 @@ object FfmpegEngine {
         val graph = mutableListOf<String>()
         val videoLabels = mutableListOf<String>()
         val audioLabels = mutableListOf<String>()
-        if (segments.size == 1) {
-            graph += "[0:v]null[vin0]"
-            if (hasOriginalAudio) graph += "[0:a]anull[ain0]"
-        } else {
-            graph += "[0:v]split=" + segments.size + videoLabelsForSplit(segments.size, "vin")
-            if (hasOriginalAudio) graph += "[0:a]asplit=" + segments.size + videoLabelsForSplit(segments.size, "ain")
+
+        uniqueFiles.forEachIndexed { sourceIndex, file ->
+            val segmentIndices = segments.indices.filter { segmentFiles[it].absolutePath == file.absolutePath }
+            if (segmentIndices.size == 1) {
+                graph += "[" + sourceIndex + ":v]null[vin" + segmentIndices[0] + "]"
+            } else {
+                graph += "[" + sourceIndex + ":v]split=" + segmentIndices.size +
+                    segmentIndices.joinToString("") { "[vin" + it + "]" }
+            }
+            val audioIndices = segmentIndices.filter { audioByPath[file.absolutePath] == true }
+            if (audioIndices.size == 1) {
+                graph += "[" + sourceIndex + ":a]anull[ain" + audioIndices[0] + "]"
+            } else if (audioIndices.size > 1) {
+                graph += "[" + sourceIndex + ":a]asplit=" + audioIndices.size +
+                    audioIndices.joinToString("") { "[ain" + it + "]" }
+            }
         }
+
         segments.forEachIndexed { index, segment ->
             val filters = mutableListOf<String>()
             subtitleFilter?.let { filters += it }
@@ -187,8 +208,14 @@ object FfmpegEngine {
             graph += "[vin" + index + "]" + filters.joinToString(",") + "[v" + index + "]"
             videoLabels += "[v" + index + "]"
             if (hasOriginalAudio) {
-                graph += "[ain" + index + "]atrim=start=" + seconds(segment.startMs) + ":end=" + seconds(segment.endMs) +
-                    ",asetpts=PTS-STARTPTS[a" + index + "]"
+                val duration = segment.endMs - segment.startMs
+                if (audioByPath[segmentFiles[index].absolutePath] == true) {
+                    graph += "[ain" + index + "]atrim=start=" + seconds(segment.startMs) + ":end=" + seconds(segment.endMs) +
+                        ",asetpts=PTS-STARTPTS[a" + index + "]"
+                } else {
+                    graph += "anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=" +
+                        seconds(duration) + "[a" + index + "]"
+                }
                 audioLabels += "[a" + index + "]"
             }
         }
