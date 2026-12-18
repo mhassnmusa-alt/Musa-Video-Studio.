@@ -177,25 +177,52 @@ class MainActivity:ComponentActivity(){
    }.onFailure{status="تعذرت إضافة الفيديو: ${it.message}"}
   }
  }}
- val subPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
-  subtitle=ctx.contentResolver.openInputStream(u)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty()
-  subtitleName=u.lastPathSegment?: "subtitle"
-  subtitleCues=SubtitleParser.parse(subtitle,subtitleName)
-  if(subtitleName.substringAfterLast(".","").equals("txt",true)&&subtitleCues.isEmpty()&&subtitle.isNotBlank()){subtitleCues=listOf(SubtitleCue(0L,player.duration.takeIf{it>0L}?:3_600_000L,subtitle.trim()));subtitle=SubtitleParser.toSrt(subtitleCues);subtitleName="imported_text.srt"}
-  selectedCueIndex=-1
-  status=if(subtitleCues.isNotEmpty())"تم استيراد ${subtitleCues.size} مقطع ترجمة" else "فُتح الملف لكن لم تُكتشف مقاطع ترجمة معروفة"
- }.onFailure{status="تعذرت قراءة الترجمة: ${it.message}"}}
- val fontPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
-  val dir=File(ctx.filesDir,"fonts").apply{mkdirs()}
-  val name=(u.lastPathSegment?: "font").substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"),"_")
-  require(name.substringAfterLast('.', "").lowercase() in listOf("ttf","otf","ttc")) { "اختر ملف خط TTF أو OTF أو TTC" }
-  val f=File(dir,name)
-  ctx.contentResolver.openInputStream(u)?.use{input->FileOutputStream(f).use{input.copyTo(it)}}
-  importedFontFamily=FontFamily(Typeface.createFromFile(f))
-  fontName=f.name
-  subtitleFontFamilyName=f.name.substringBeforeLast(".")
-  status="تم استيراد الخط وتفعيله للمعاينة، ويمكن ضبط اسم عائلته أدناه لحرقه بدقة"
- }.onFailure{status="تعذر تثبيت الخط: ${it.message}"}}
+ val subPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null){
+  status="جارٍ استيراد ملف الترجمة…"
+  scope.launch{
+   val result=withContext(Dispatchers.IO){runCatching{
+    val displayName=u.lastPathSegment?.substringAfterLast('/')?: "subtitle.srt"
+    val ext=displayName.substringAfterLast('.', "").lowercase()
+    require(ext in listOf("srt","ass","ssa","vtt","txt")){"الصيغ المدعومة: SRT وASS وSSA وVTT وTXT"}
+    val content=ctx.contentResolver.openInputStream(u)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}?:error("تعذر فتح ملف الترجمة")
+    displayName to content
+   }}
+   result.onSuccess{(displayName,content)->
+    subtitleName=displayName
+    subtitle=content
+    subtitleCues=SubtitleParser.parse(content,displayName)
+    if(displayName.substringAfterLast(".","").equals("txt",true)&&subtitleCues.isEmpty()&&content.isNotBlank()){
+     subtitleCues=listOf(SubtitleCue(0L,player.duration.takeIf{it>0L}?:3_600_000L,content.trim()))
+     subtitle=SubtitleParser.toSrt(subtitleCues);subtitleName="imported_text.srt"
+    }
+    selectedCueIndex=-1
+    status=if(subtitleCues.isNotEmpty())"تم استيراد ${subtitleCues.size} مقطع ترجمة" else "تم فتح الملف لكن لم تُكتشف مقاطع ترجمة صالحة"
+   }.onFailure{status="تعذرت قراءة الترجمة: ${it.message}"}
+  }
+ }}
+ val fontPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null){
+  status="جارٍ استيراد الخط من الهاتف…"
+  scope.launch{
+   val result=withContext(Dispatchers.IO){runCatching{
+    val displayName=u.lastPathSegment?.substringAfterLast('/')?: "font.ttf"
+    val ext=displayName.substringAfterLast('.', "").lowercase()
+    require(ext in listOf("ttf","otf","ttc")){"اختر ملف خط TTF أو OTF أو TTC"}
+    val dir=File(ctx.filesDir,"fonts").apply{mkdirs()}
+    val safeName=displayName.replace(Regex("[^A-Za-z0-9._-]"),"_")
+    val f=File(dir,safeName)
+    val input=ctx.contentResolver.openInputStream(u)?:error("تعذر فتح ملف الخط")
+    input.use{stream->FileOutputStream(f).use{stream.copyTo(it)}}
+    val typeface=Typeface.createFromFile(f)
+    Triple(f,typeface,safeName)
+   }}
+   result.onSuccess{(f,typeface,safeName)->
+    importedFontFamily=FontFamily(typeface)
+    fontName=safeName
+    subtitleFontFamilyName=safeName.substringBeforeLast(".")
+    status="تم استيراد الخط وتفعيله للمعاينة؛ أدخل اسم عائلة الخط الصحيح لحرقه في الفيديو"
+   }.onFailure{status="تعذر تثبيت الخط: ${it.message}"}
+  }
+ }}
  val logoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null){
   status="جارٍ استيراد الشعار…"
   scope.launch{val result=withContext(Dispatchers.IO){runCatching{
@@ -304,8 +331,8 @@ class MainActivity:ComponentActivity(){
       Text("المقاطع ستُرتّب وتُدمج أثناء التصدير. حذف المقطع لا يحذف الملف الأصلي.",fontSize=10.sp,color=Color.LightGray)
      }}
      item{PanelCard("المخطط الزمني والقص"){Text("موضع التشغيل: ${playhead} ms",color=ACCENT,fontSize=11.sp);LinearProgressIndicator(progress={if(player.duration>0)(playhead.toFloat()/player.duration).coerceIn(0f,1f) else 0f},modifier=Modifier.fillMaxWidth());Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={player.seekTo(0)},enabled=videoUri!=null){Text("البداية")};Button(onClick={if(player.isPlaying)player.pause() else player.play()},enabled=videoUri!=null){Text("تشغيل / إيقاف")}};if(timelineEdited){Text("تم تحرير المقاطع منفردة؛ استخدم حقول قص المقطع المحدد في المسار الزمني. القص العام للمصدر معطّل لتجنب تغيير جميع المقاطع.",fontSize=11.sp,color=Color.LightGray)}else{NumField("بداية القص بالمللي ثانية",trimStart){trimStart=it};NumField("نهاية القص بالمللي ثانية (اتركها فارغة للنهاية)",trimEnd){trimEnd=it};Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={trimStart=player.currentPosition.coerceAtLeast(0L).toString()},enabled=videoUri!=null){Text("تحديد بداية من الموضع الحالي")};OutlinedButton(onClick={trimEnd=player.currentPosition.coerceAtLeast(0L).toString()},enabled=videoUri!=null){Text("تحديد نهاية من الموضع الحالي")}};Text("سيُطبّق نطاق القص عند التصدير مع بقاء الملف الأصلي دون تغيير.",fontSize=11.sp,color=Color.LightGray)}}}
-     item{PanelCard("الترجمة والخطوط"){Button(onClick={subPick.launch(arrayOf("text/*","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("استيراد SRT / ASS / VTT")};Text(subtitleName,color=Color.LightGray,fontSize=11.sp)
-     Text("مقاطع الترجمة المكتشفة: ${subtitleCues.size}",color=ACCENT,fontSize=12.sp);OutlinedButton(onClick={val start=player.currentPosition.coerceAtLeast(0L);val cue=SubtitleCue(start,start+2000L,"نص جديد");subtitleCues=subtitleCues+cue;subtitle=SubtitleParser.toSrt(subtitleCues);subtitleName="edited.srt";selectedCueIndex=subtitleCues.lastIndex;cueText=cue.text;cueStart=cue.startMs.toString();cueEnd=cue.endMs.toString()},enabled=videoUri!=null){Text("إضافة مقطع ترجمة عند موضع التشغيل")}
+     item{PanelCard("استيراد الترجمة"){Button(onClick={subPick.launch(arrayOf("*/*"))},modifier=Modifier.fillMaxWidth()){Text("اختيار ملف ترجمة من الهاتف")};Text("الصيغ المدعومة: SRT / ASS / SSA / VTT / TXT",fontSize=10.sp,color=Color.LightGray);Text(subtitleName,color=Color.LightGray,fontSize=11.sp);Text("مقاطع الترجمة المكتشفة: ${subtitleCues.size}",color=ACCENT,fontSize=12.sp)}}
+     item{PanelCard("تحرير الترجمة"){OutlinedButton(onClick={val start=player.currentPosition.coerceAtLeast(0L);val cue=SubtitleCue(start,start+2000L,"نص جديد");subtitleCues=subtitleCues+cue;subtitle=SubtitleParser.toSrt(subtitleCues);subtitleName="edited.srt";selectedCueIndex=subtitleCues.lastIndex;cueText=cue.text;cueStart=cue.startMs.toString();cueEnd=cue.endMs.toString()},enabled=videoUri!=null){Text("إضافة مقطع ترجمة عند موضع التشغيل")}
      subtitleCues.forEachIndexed{index,cue->OutlinedButton(onClick={selectedCueIndex=index;cueText=cue.text;cueStart=cue.startMs.toString();cueEnd=cue.endMs.toString()},modifier=Modifier.fillMaxWidth()){Text("${index+1}. ${cue.startMs}–${cue.endMs} ms  ${cue.text.take(75)}",fontSize=10.sp)}}
      if(selectedCueIndex in subtitleCues.indices){
       Text("تعديل المقطع رقم ${selectedCueIndex+1}",color=ACCENT,fontWeight=FontWeight.Bold)
@@ -317,7 +344,8 @@ class MainActivity:ComponentActivity(){
        OutlinedButton(onClick={subtitleCues=subtitleCues.toMutableList().also{it.removeAt(selectedCueIndex)};subtitle=SubtitleParser.toSrt(subtitleCues);subtitleName="edited.srt";selectedCueIndex=-1;status="تم حذف مقطع الترجمة"},modifier=Modifier.weight(1f)){Text("حذف المقطع")}
       }
      }
-     OutlinedTextField(subtitle,{subtitle=it;subtitleCues=SubtitleParser.parse(it,subtitleName);selectedCueIndex=-1},modifier=Modifier.fillMaxWidth().height(140.dp),label={Text("تعديل نص الترجمة")});Button(onClick={fontPick.launch(arrayOf("*/*"))},modifier=Modifier.fillMaxWidth()){Text("استيراد وتثبيت خط")};Text("ملف الخط النشط: $fontName",color=Color.LightGray,fontSize=11.sp);OutlinedTextField(subtitleFontFamilyName,{subtitleFontFamilyName=it},label={Text("اسم عائلة الخط داخل ملف الخط")},supportingText={Text("يُستخدم هذا الاسم عند حرق الترجمة. اتركه افتراضياً إذا لم تعرفه.")},modifier=Modifier.fillMaxWidth())
+     OutlinedTextField(subtitle,{subtitle=it;subtitleCues=SubtitleParser.parse(it,subtitleName);selectedCueIndex=-1},modifier=Modifier.fillMaxWidth().height(140.dp),label={Text("تعديل نص الترجمة")})}}
+     item{PanelCard("استيراد الخط من الهاتف"){Button(onClick={fontPick.launch(arrayOf("*/*"))},modifier=Modifier.fillMaxWidth()){Text("اختيار ملف خط من الهاتف")};Text("الصيغ المدعومة: TTF / OTF / TTC",fontSize=10.sp,color=Color.LightGray);Text("ملف الخط النشط: $fontName",color=Color.LightGray,fontSize=11.sp);OutlinedTextField(subtitleFontFamilyName,{subtitleFontFamilyName=it},label={Text("اسم عائلة الخط داخل ملف الخط")},supportingText={Text("يُستخدم هذا الاسم عند حرق الترجمة. اتركه افتراضياً إذا لم تعرفه.")},modifier=Modifier.fillMaxWidth())
      Text("معاينة الخط العربي: موسى ستوديو لتحرير الفيديو",fontFamily=importedFontFamily,fontSize=fontSize.toIntOrNull()?.coerceIn(8,96)?.sp?:20.sp,color=previewSubtitleColor)
      NumField("حجم الخط",fontSize){fontSize=it};NumField("موضع الترجمة (MarginV)",subY){subY=it};NumField("لون الترجمة HEX دون #",subtitleColor){subtitleColor=it};Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=subtitleBold,onCheckedChange={subtitleBold=it});Text("خط عريض")};Text("سيتم حرق ملف الترجمة أثناء التصدير باستخدام الخطوط الموجودة في مجلد fonts.",fontSize=11.sp,color=Color.LightGray)}}
      item{PanelCard("الشعار والصوت"){OutlinedButton(onClick={logoPick.launch(arrayOf("image/*"))},modifier=Modifier.fillMaxWidth()){Text("إضافة شعار")};Text(logoName,color=Color.LightGray,fontSize=11.sp)
