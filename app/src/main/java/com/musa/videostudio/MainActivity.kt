@@ -1,6 +1,7 @@
 package com.musa.videostudio
 
 import android.net.Uri
+import android.graphics.Typeface
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -43,6 +45,7 @@ class MainActivity:ComponentActivity(){
  var subtitleName by remember{mutableStateOf("لا توجد ترجمة")}
  var subtitleCues by remember{mutableStateOf(emptyList<SubtitleCue>())}
  var fontName by remember{mutableStateOf("خط النظام")}
+ var importedFontFamily by remember{mutableStateOf(FontFamily.Default)}
  var logoName by remember{mutableStateOf("لا يوجد شعار")}
  var logoFile by remember{mutableStateOf<File?>(null)}
  var logoBusy by remember{mutableStateOf(false)}
@@ -72,7 +75,16 @@ class MainActivity:ComponentActivity(){
   subtitleCues=SubtitleParser.parse(subtitle,subtitleName)
   status=if(subtitleCues.isNotEmpty())"تم استيراد ${subtitleCues.size} مقطع ترجمة" else "فُتح الملف لكن لم تُكتشف مقاطع ترجمة معروفة"
  }.onFailure{status="تعذرت قراءة الترجمة: ${it.message}"}}
- val fontPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{val dir=File(ctx.filesDir,"fonts").apply{mkdirs()};val f=File(dir,(u.lastPathSegment?: "font").substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"),"_"));ctx.contentResolver.openInputStream(u)?.use{s->FileOutputStream(f).use{s.copyTo(it)}};fontName=f.name;status="تم حفظ الخط داخل التطبيق"}.onFailure{status="تعذر تثبيت الخط"}}
+ val fontPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
+  val dir=File(ctx.filesDir,"fonts").apply{mkdirs()}
+  val name=(u.lastPathSegment?: "font").substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"),"_")
+  require(name.substringAfterLast('.', "").lowercase() in listOf("ttf","otf","ttc")) { "اختر ملف خط TTF أو OTF أو TTC" }
+  val f=File(dir,name)
+  ctx.contentResolver.openInputStream(u)?.use{input->FileOutputStream(f).use{input.copyTo(it)}}
+  importedFontFamily=FontFamily(Typeface.createFromFile(f))
+  fontName=f.name
+  status="تم استيراد الخط وتفعيله لمعاينة النص داخل التطبيق"
+ }.onFailure{status="تعذر تثبيت الخط: ${it.message}"}}
  val logoPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
   val dir=File(ctx.filesDir,"logos").apply{mkdirs()}
   val ext=(u.lastPathSegment?: "logo.png").substringAfterLast('.', "png").lowercase().let{if(it in listOf("png","jpg","jpeg","webp"))it else "png"}
@@ -94,7 +106,9 @@ class MainActivity:ComponentActivity(){
      item{PanelCard("الترجمة والخطوط"){Button(onClick={subPick.launch(arrayOf("text/*","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("استيراد SRT / ASS / VTT")};Text(subtitleName,color=Color.LightGray,fontSize=11.sp)
      Text("مقاطع الترجمة المكتشفة: ${subtitleCues.size}",color=ACCENT,fontSize=12.sp)
      subtitleCues.take(3).forEach{cue->Text("${cue.startMs}–${cue.endMs} ms  ${cue.text}",fontSize=11.sp,color=Color.LightGray)}
-     OutlinedTextField(subtitle,{subtitle=it},modifier=Modifier.fillMaxWidth().height(140.dp),label={Text("تعديل نص الترجمة")});Button(onClick={fontPick.launch(arrayOf("font/*","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("استيراد وتثبيت خط")};Text("الخط: $fontName",color=Color.LightGray,fontSize=11.sp);NumField("حجم الخط",fontSize){fontSize=it};NumField("موضع الترجمة %",subY){subY=it};Text("ملف الخط محفوظ داخل التطبيق. تطبيق الأنماط وحرق الترجمة لم يُربطا بعد بمحرك الرندر.",fontSize=11.sp,color=Color.LightGray)}}
+     OutlinedTextField(subtitle,{subtitle=it},modifier=Modifier.fillMaxWidth().height(140.dp),label={Text("تعديل نص الترجمة")});Button(onClick={fontPick.launch(arrayOf("*/*"))},modifier=Modifier.fillMaxWidth()){Text("استيراد وتثبيت خط")};Text("الخط النشط: $fontName",color=Color.LightGray,fontSize=11.sp)
+     Text("معاينة الخط العربي: موسى ستوديو لتحرير الفيديو",fontFamily=importedFontFamily,fontSize=fontSize.toIntOrNull()?.coerceIn(8,96)?.sp?:20.sp,color=Color.White)
+     NumField("حجم الخط",fontSize){fontSize=it};NumField("موضع الترجمة %",subY){subY=it};Text("ملف الخط محفوظ داخل التطبيق. تطبيق الأنماط وحرق الترجمة لم يُربطا بعد بمحرك الرندر.",fontSize=11.sp,color=Color.LightGray)}}
      item{PanelCard("الشعار والصوت"){OutlinedButton(onClick={logoPick.launch(arrayOf("image/*"))},modifier=Modifier.fillMaxWidth()){Text("إضافة شعار")};Text(logoName,color=Color.LightGray,fontSize=11.sp)
      OutlinedButton(onClick={
       val f=logoFile
