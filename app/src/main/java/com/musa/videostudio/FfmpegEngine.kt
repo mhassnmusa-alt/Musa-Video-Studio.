@@ -125,7 +125,7 @@ object FfmpegEngine {
         args += listOf("-i", input.absolutePath)
         if (s.logoFile?.isFile == true) args += listOf("-loop", "1", "-i", s.logoFile.absolutePath)
         val audioIndex = if (s.logoFile?.isFile == true) 2 else 1
-        if (s.audioFile?.isFile == true) args += listOf("-i", s.audioFile.absolutePath)
+        if (s.audioFile?.isFile == true) { if (!hasAudio(exe, input)) args += listOf("-stream_loop", "-1"); args += listOf("-i", s.audioFile.absolutePath) }
         if (s.trimEndMs != null) args += listOf("-t", seconds(durationMs))
 
         val filters = mutableListOf<String>()
