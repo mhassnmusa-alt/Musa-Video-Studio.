@@ -146,9 +146,9 @@ class FfmpegExportEngine(private val context: Context) {
                     val cmd = if (logoFile != null) {
                         "-y -ss $startSec -i ${quote(input.path)} -i ${quote(logoFile.path)} -t $clipDuration " +
                             "-filter_complex \"[0:v]${preSpeedFilters.joinToString(",")}[base];[1:v]$logoProcessing[mark];[base][mark]overlay=W-w-24:H-h-24:format=auto[composite];[composite]$postOverlayFilters[v]\" " +
-                            "-map \"[v]\" -map 0:a? -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
+                            "-map \"[v]\" -map 0:a? $audioFilterArg-c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
                     } else {
-                        "-y -ss $startSec -i ${quote(input.path)} -t $clipDuration -vf \"$filters\" -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
+                        "-y -ss $startSec -i ${quote(input.path)} -t $clipDuration -vf \"$filters\" $audioFilterArg-c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
                     }
                     // When edits are active, render them in one FFmpeg pass; parallel mode is reserved for untouched source encoding.
                     FFmpegKit.executeAsync(cmd, { session ->
