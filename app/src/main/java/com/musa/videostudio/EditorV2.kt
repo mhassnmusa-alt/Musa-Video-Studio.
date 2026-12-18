@@ -117,7 +117,7 @@ fun AllVideoStudioApp() {
         }
     }
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { fontUri = uri; status = "تم اختيار ملف الخط. تفعيل ملف الخط داخل محرك الرسم ما زال يحتاج ربط محرك الخطوط." }
+        if (uri != null) { fontUri = uri; status = "تم اختيار الخط؛ سيُمرّر إلى libass عند حرق الترجمة، أما معاينة الخط الحية فلم تُربط بعد." }
     }
     val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { logoUri = uri; status = "تم اختيار الشعار. ملفات PNG الشفافة تحتفظ بقنوات ألفا." }
@@ -391,7 +391,7 @@ fun AllVideoStudioApp() {
                             "الخطوط" -> {
                                 Button(onClick = { fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد ملف خط TTF / OTF") }
                                 Text(fontUri?.lastPathSegment ?: "لم يتم اختيار خط", color = Color.LightGray, fontSize = 11.sp)
-                                Text("تم تجهيز اختيار ملف الخط؛ ربط الخط بمحرك رسم الترجمة يحتاج مكتبة الخطوط في مرحلة المحرك.", fontSize = 10.sp, color = Color.LightGray)
+                                Text("يُمرّر الخط المختار إلى FFmpeg/libass عند حرق الترجمة. تغيير الخط في المعاينة الحية لم يُفعّل بعد.", fontSize = 10.sp, color = Color.LightGray)
                             }
                             "الشعار" -> {
                                 Button(onClick = { logoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد شعار / علامة مائية") }
