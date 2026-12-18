@@ -57,15 +57,18 @@ class FfmpegExportEngine(private val context: Context) {
                 val hasEdits = trimStartMs > 0L || (trimEndMs > 0L && trimEndMs < duration * 1000.0 - 500.0) ||
                     aspect != "أصلي" || subtitleText.isNotBlank() || fontUri != null || logoUri != null
                 if (profile.parallelParts <= 1 || hasEdits) {
-                    val subtitleFile = if (subtitleText.isNotBlank()) {
+                    subtitleFile = if (subtitleText.isNotBlank()) {
                         val normalized = subtitleText.trimStart().removePrefix("\uFEFF")
                         if (!normalized.contains("-->")) throw IllegalArgumentException("حرق الترجمة يدعم SRT حالياً؛ حوّل الملف إلى SRT أولاً.")
                         File(context.cacheDir, "allvideo_subtitles_${System.nanoTime()}.srt").apply { writeText(normalized) }
                     } else null
-                    val logoFile = logoUri?.let { uri -> File(context.cacheDir, "allvideo_logo_${System.nanoTime()}.img").also { target ->
+                    logoFile = logoUri?.let { uri ->
+                        val mime = context.contentResolver.getType(uri).orEmpty()
+                        val ext = when (mime.lowercase()) { "image/jpeg" -> "jpg"; "image/webp" -> "webp"; "image/gif" -> "gif"; else -> "png" }
+                        File(context.cacheDir, "allvideo_logo_${System.nanoTime()}.$ext").also { target ->
                         context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
                     } }
-                    val fontFile = fontUri?.let { uri -> File(context.cacheDir, "allvideo_font_${System.nanoTime()}" + (uri.lastPathSegment?.substringAfterLast('.', "")?.let { if (it.isNotBlank()) ".$it" else ".ttf" } ?: ".ttf")).also { target ->
+                    fontFile = fontUri?.let { uri -> File(context.cacheDir, "allvideo_font_${System.nanoTime()}" + (uri.lastPathSegment?.substringAfterLast('.', "")?.let { if (it.isNotBlank()) ".$it" else ".ttf" } ?: ".ttf")).also { target ->
                         context.contentResolver.openInputStream(uri)?.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
                     } }
                     val startSec = trimStartMs.coerceAtLeast(0L) / 1000.0
