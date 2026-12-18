@@ -441,9 +441,13 @@ object FfmpegEngine {
                     process.inputStream.bufferedReader().useLines { lines ->
                         lines.forEach { line ->
                             if (cancelRequested) process.destroyForcibly()
-                            if (line.startsWith("out_time_ms=")) {
-                                val micros = line.substringAfter('=').toLongOrNull() ?: 0L
-                                completed[index] = (micros / 1000L).coerceAtMost(endMs - startMs)
+                            val micros = when {
+                                line.startsWith("out_time_us=") -> line.substringAfter('=').toLongOrNull()
+                                line.startsWith("out_time_ms=") -> line.substringAfter('=').toLongOrNull()
+                                else -> null
+                            }
+                            if (micros != null) {
+                                completed[index] = (micros / 1000L).coerceIn(0L, endMs - startMs)
                                 val fraction = (completed.values.sum().toDouble() / duration.toDouble()).toFloat().coerceIn(0f, 0.99f)
                                 main.post { progress(fraction) }
                             }
