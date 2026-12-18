@@ -205,16 +205,18 @@ object FfmpegEngine {
             filters += "settb=AVTB"
             filters += canvasFilters
             effect?.let { filters += it }
+            filters += "fps=30"
+            filters += "format=yuv420p"
             graph += "[vin" + index + "]" + filters.joinToString(",") + "[v" + index + "]"
             videoLabels += "[v" + index + "]"
             if (hasOriginalAudio) {
                 val duration = segment.endMs - segment.startMs
                 if (audioByPath[segmentFiles[index].absolutePath] == true) {
                     graph += "[ain" + index + "]atrim=start=" + seconds(segment.startMs) + ":end=" + seconds(segment.endMs) +
-                        ",asetpts=PTS-STARTPTS[a" + index + "]"
+                        ",asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a" + index + "]"
                 } else {
                     graph += "anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=" +
-                        seconds(duration) + "[a" + index + "]"
+                        seconds(duration) + ",aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a" + index + "]"
                 }
                 audioLabels += "[a" + index + "]"
             }
