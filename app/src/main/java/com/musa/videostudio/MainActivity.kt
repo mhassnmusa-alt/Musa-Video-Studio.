@@ -3,6 +3,7 @@ package com.musa.videostudio
 import android.net.Uri
 import android.graphics.Typeface
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -128,6 +129,35 @@ class MainActivity:ComponentActivity(){
    }
   }
  }
+ val addClipPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null){
+  status="جارٍ إضافة فيديو إلى المخطط الزمني…"
+  scope.launch{
+   val result=withContext(Dispatchers.IO){runCatching{
+    val dir=File(ctx.filesDir,"project_media").apply{mkdirs()}
+    val ext=(u.lastPathSegment?:"clip.mp4").substringAfterLast(".","mp4").replace(Regex("[^A-Za-z0-9]"),"").ifBlank{"mp4"}
+    val id=java.util.UUID.randomUUID().toString()
+    val f=File(dir,projectId+"_clip_"+id+"."+ext)
+    val stream=ctx.contentResolver.openInputStream(u)?:error("تعذر فتح ملف الفيديو الإضافي")
+    stream.use{input->FileOutputStream(f).use{input.copyTo(it)}}
+    val retriever=MediaMetadataRetriever()
+    val duration=try{retriever.setDataSource(f.absolutePath);retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?:0L}finally{retriever.release()}
+    require(duration>0L){"تعذر قراءة مدة الفيديو الإضافي"}
+    Triple(f,duration,id)
+   }}
+   result.onSuccess{(f,duration,id)->
+    val existing=timelineClips.ifEmpty{
+     val firstDuration=player.duration
+     if(source!=null&&firstDuration>0L)listOf(TimelineClip("main-video",source!!.absolutePath,0,0L,firstDuration,0L,firstDuration,"video")) else emptyList()
+    }
+    if(existing.isEmpty())status="انتظر حتى تكتمل معاينة الفيديو الأول ثم أضف فيديو آخر" else{
+     val start=existing.last().endMs
+     timelineClips=existing+TimelineClip(id,f.absolutePath,0,start,start+duration,0L,duration,"video")
+     timelineEdited=true;selectedClipId=id;source=f;videoUri=Uri.fromFile(f)
+     status="تمت إضافة الفيديو إلى المسار الزمني"
+    }
+   }.onFailure{status="تعذرت إضافة الفيديو: ${it.message}"}
+  }
+ }}
  val subPick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{
   subtitle=ctx.contentResolver.openInputStream(u)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty()
   subtitleName=u.lastPathSegment?: "subtitle"
@@ -182,7 +212,7 @@ class MainActivity:ComponentActivity(){
  LaunchedEffect(Unit){FfmpegEngine.checkSvtAv1(ctx){_,msg->encoder=msg}}
  LaunchedEffect(player){while(true){playhead=player.currentPosition.coerceAtLeast(0L);delay(100)}}
  LaunchedEffect(selectedClipId,timelineClips){timelineClips.firstOrNull{it.id==selectedClipId}?.let{clipTrimIn=it.sourceInMs.toString();clipTrimOut=it.sourceOutMs.toString()}}
- LaunchedEffect(videoUri){if(videoUri!=null){repeat(80){if(player.duration>0L){if(timelineClips.isEmpty()){timelineClips=listOf(TimelineClip("main-video",source?.absolutePath.orEmpty(),0,0L,player.duration,0L,player.duration,"video"));selectedClipId="main-video"};return@LaunchedEffect};delay(250)}}}
+ LaunchedEffect(videoUri){if(videoUri!=null){repeat(80){if(player.duration>0L){val active=timelineClips.firstOrNull{it.id==selectedClipId};if(active!=null&&source?.absolutePath==active.sourceUri)player.seekTo(active.sourceInMs);if(timelineClips.isEmpty()){timelineClips=listOf(TimelineClip("main-video",source?.absolutePath.orEmpty(),0,0L,player.duration,0L,player.duration,"video"));selectedClipId="main-video"};return@LaunchedEffect};delay(250)}}}
  MaterialTheme(colorScheme=darkColorScheme(primary=ACCENT,background=BG,surface=PANEL)){
   CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl){
    Scaffold(containerColor=BG,topBar={TopAppBar(title={Column{Text("MUSA VIDEO STUDIO",fontWeight=FontWeight.Black);Text("موسى حسن موسى سليمان • محرر الفيديو",fontSize=11.sp,color=Color.LightGray)}},actions={TextButton(onClick={if(!running)savePick.launch("MusaVideoStudio.mp4")}){Text("حفظ الناتج")}},colors=TopAppBarDefaults.topAppBarColors(containerColor=BG))}){padding->
@@ -203,12 +233,13 @@ class MainActivity:ComponentActivity(){
      };Text(source?.name?: "لا يوجد ملف مصدر",color=Color.LightGray,fontSize=11.sp);Text("المؤثر المختار: ${videoEffect.label} • يظهر تطبيقه النهائي بعد التصدير",fontSize=10.sp,color=Color.LightGray)}}
      item{PanelCard("المخطط الزمني متعدد المقاطع"){
       Text("المسار الرئيسي • ${timelineClips.size} مقطع",color=ACCENT,fontWeight=FontWeight.Bold)
+      OutlinedButton(onClick={addClipPick.launch(arrayOf("video/*"))},enabled=source!=null,modifier=Modifier.fillMaxWidth()){Text("إضافة فيديو إلى المسار")}
       if(timelineClips.isEmpty())Text("استورد فيديو لإنشاء مقطع زمني.",color=Color.LightGray,fontSize=11.sp)
       timelineClips.forEachIndexed{index,clip->
        Card(colors=CardDefaults.cardColors(containerColor=if(clip.id==selectedClipId)Color(0xFF293B59) else Color(0xFF101722)),modifier=Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
          Column(Modifier.weight(1f)){Text("مقطع ${index+1}",fontWeight=FontWeight.Bold);Text("${clip.sourceInMs} – ${clip.sourceOutMs} ms",fontSize=10.sp,color=Color.LightGray)}
-         RadioButton(selected=clip.id==selectedClipId,onClick={selectedClipId=clip.id;player.seekTo(clip.sourceInMs)})
+         RadioButton(selected=clip.id==selectedClipId,onClick={val file=File(clip.sourceUri);if(file.isFile){selectedClipId=clip.id;source=file;videoUri=Uri.fromFile(file)}else status="ملف هذا المقطع غير موجود داخل مساحة المشروع"})
         }
        }
       }
@@ -319,7 +350,7 @@ class MainActivity:ComponentActivity(){
           status=result
           if(success)savePick.launch("MusaVideoStudio.mp4")
          },RenderSettings(
-          trimStartMs=startMs,trimEndMs=endMs,timelineSegments=if(timelineEdited)timelineClips.map{RenderSegment(it.sourceInMs,it.sourceOutMs)}else emptyList(),subtitleFile=subFile,fontsDirectory=File(ctx.filesDir,"fonts"),
+          trimStartMs=startMs,trimEndMs=endMs,timelineSegments=if(timelineEdited)timelineClips.map{RenderSegment(it.sourceInMs,it.sourceOutMs,it.sourceUri)}else emptyList(),subtitleFile=subFile,fontsDirectory=File(ctx.filesDir,"fonts"),
           subtitleSize=fontSize.toIntOrNull()?.coerceIn(8,160)?:42,
           subtitleMarginV=subY.toIntOrNull()?.coerceIn(0,2000)?:70,
           subtitleFontName=subtitleFontFamilyName.ifBlank{fontName.substringBeforeLast(".")},subtitleColor=subtitleColor,subtitleBold=subtitleBold,
