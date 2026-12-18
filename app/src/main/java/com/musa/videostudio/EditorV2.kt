@@ -75,6 +75,7 @@ fun MusaStudioV2App() {
     var exportProgress by remember { mutableFloatStateOf(0f) }
     val exportScope = rememberCoroutineScope()
     val ffmpegEngine = remember { FfmpegExportEngine(context) }
+    val renderEngine = remember { StudioRenderEngine(context) }
     var exportBusy by remember { mutableStateOf(false) }
 
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
@@ -346,15 +347,53 @@ fun MusaStudioV2App() {
                         status = "يتم الآن فحص محرك AV1 وتجهيز التصدير..."
                         exportBusy = true
                         exportProgress = 0f
-                        ffmpegEngine.exportAv1(
-                            videoUri!!, profile, height, crf,
-                            progress = { value -> exportScope.launch { exportProgress = value } },
-                            complete = { result -> exportScope.launch {
-                                exportBusy = false
-                                exportProgress = if (result.success) 1f else exportProgress
-                                status = if (result.success) "${result.message}: ${result.output?.absolutePath}" else result.message
-                            } }
-                        )
+                        if (localPreset.parallel > 1) {
+                            ffmpegEngine.exportAv1(
+                                videoUri!!, profile, height, crf,
+                                progress = { value -> exportScope.launch { exportProgress = value } },
+                                complete = { result -> exportScope.launch {
+                                    exportBusy = false
+                                    exportProgress = if (result.success) 1f else exportProgress
+                                    status = if (result.success) result.message else result.message
+                                } }
+                            )
+                        } else {
+                            val aspectMode = when (aspect) {
+                                "16:9" -> AspectMode.RATIO_16_9
+                                "9:16" -> AspectMode.RATIO_9_16
+                                "1:1" -> AspectMode.SQUARE
+                                "4:3" -> AspectMode.RATIO_4_3
+                                "21:9" -> AspectMode.RATIO_21_9
+                                else -> AspectMode.SOURCE
+                            }
+                            val project = StudioProject(
+                                id = projectName,
+                                name = projectName,
+                                sourceUri = videoUri.toString(),
+                                trimInMs = trimStart,
+                                trimOutMs = trimEnd.takeIf { it > 0L && it < durationMs },
+                                output = OutputSettings(height = height, aspect = aspectMode, crf = crf, preset = 6),
+                                subtitles = SubtitleSettings(
+                                    enabled = subtitleText.isNotBlank(),
+                                    content = subtitleText,
+                                    fontSize = subtitleSize.toInt(),
+                                    primaryColor = if (subtitleColor == "أصفر") "&H0000FFFF" else "&H00FFFFFF"
+                                ),
+                                watermark = WatermarkSettings(
+                                    enabled = logoUri != null,
+                                    imageUri = logoUri?.toString()
+                                )
+                            )
+                            renderEngine.render(
+                                project,
+                                progress = { value -> exportScope.launch { exportProgress = value } },
+                                finished = { result -> exportScope.launch {
+                                    exportBusy = false
+                                    exportProgress = if (result.success) 1f else exportProgress
+                                    status = result.message
+                                } }
+                            )
+                        }
                     }
                     showExport = false
                 }) { Text(if (exportBusy) "جارٍ التصدير" else "بدء التصدير") }
