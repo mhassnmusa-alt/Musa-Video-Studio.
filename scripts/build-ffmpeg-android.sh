@@ -14,7 +14,7 @@ PREFIX="$WORK/prefix"
 test -x "$TOOLCHAIN/bin/aarch64-linux-android${API}-clang"
 mkdir -p "$WORK" "$PREFIX"
 
-# Build the official SVT-AV1 mobile profile as a static Android library.
+# Build the full official SVT-AV1 profile as a static Android library (preset 6 supported).
 git clone --depth 1 --branch v4.3.1 https://github.com/AOMediaCodec/SVT-AV1.git "$WORK/SVT-AV1"
 cmake -S "$WORK/SVT-AV1" -B "$WORK/svt-build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
@@ -42,6 +42,8 @@ export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
 export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
 export CFLAGS="-O3 -fPIC"
 export CXXFLAGS="-O3 -fPIC"
+pkg-config --atleast-version=0.9.0 SvtAv1Enc
+pkg-config --cflags --libs --static SvtAv1Enc
 
 cd "$WORK/FFmpeg"
 ./configure \
