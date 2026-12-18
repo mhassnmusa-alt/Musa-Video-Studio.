@@ -25,7 +25,8 @@ data class StudioProject(
     val clips: List<TimelineClip>,
     val subtitleText: String = "",
     val canvasWidth: Int = 1920,
-    val canvasHeight: Int = 1080
+    val canvasHeight: Int = 1080,
+    val settings: Map<String, String> = emptyMap()
 )
 
 class ProjectStore(context: Context) {
@@ -46,6 +47,7 @@ class ProjectStore(context: Context) {
             put("createdAt", project.createdAt); put("updatedAt", System.currentTimeMillis())
             put("clips", clipArray); put("subtitleText", project.subtitleText)
             put("canvasWidth", project.canvasWidth); put("canvasHeight", project.canvasHeight)
+            put("settings", JSONObject(project.settings))
         }
         val target = File(root, "${safe(project.id)}.json")
         val temp = File(root, "${safe(project.id)}.json.tmp")
@@ -65,7 +67,8 @@ class ProjectStore(context: Context) {
         }
         return StudioProject(j.getString("id"), j.getString("name"), j.optLong("createdAt"),
             j.optLong("updatedAt"), clips, j.optString("subtitleText"),
-            j.optInt("canvasWidth", 1920), j.optInt("canvasHeight", 1080))
+            j.optInt("canvasWidth", 1920), j.optInt("canvasHeight", 1080),
+            j.optJSONObject("settings")?.let { obj -> obj.keys().asSequence().associateWith { key -> obj.optString(key) } } ?: emptyMap())
     }
 
     fun list(): List<Pair<String, String>> = root.listFiles { f -> f.extension == "json" }
