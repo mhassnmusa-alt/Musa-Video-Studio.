@@ -123,7 +123,9 @@ class FfmpegExportEngine(private val context: Context) {
                         "تلاشي للداخل والخارج" -> listOf("fade=t=in:st=0:d=0.7", "fade=t=out:st=$fadeStart:d=0.7")
                         else -> emptyList()
                     }
-                    val filters = (transformFilters + listOfNotNull(aspectFilter, effectFilter, subtitleFilter, speedFilter) + transitionFilters).joinToString(",")
+                    val preSpeedFilters = transformFilters + listOfNotNull(aspectFilter, effectFilter, subtitleFilter)
+                    val filters = (preSpeedFilters + listOfNotNull(speedFilter) + transitionFilters).joinToString(",")
+                    val postOverlayFilters = (listOfNotNull(speedFilter) + transitionFilters).joinToString(",").ifBlank { "null" }
                     val audioFilters = buildList {
                         if (volume != 1f) add("volume=${volume.coerceIn(0f, 2f)}")
                         if (speed != 1f) add("atempo=$speed")
@@ -141,7 +143,7 @@ class FfmpegExportEngine(private val context: Context) {
                     val logoProcessing = "scale=iw*0.18:-1" + (logoKeyFilter?.let { ",$it:$logoSimilarity:0.08" } ?: "")
                     val cmd = if (logoFile != null) {
                         "-y -ss $startSec -i ${quote(input.path)} -i ${quote(logoFile.path)} -t $clipDuration " +
-                            "-filter_complex \"[0:v]$filters[base];[1:v]$logoProcessing[mark];[base][mark]overlay=W-w-24:H-h-24:format=auto[v]\" " +
+                            "-filter_complex \"[0:v]${preSpeedFilters.joinToString(",")}[base];[1:v]$logoProcessing[mark];[base][mark]overlay=W-w-24:H-h-24:format=auto[composite];[composite]$postOverlayFilters[v]\" " +
                             "-map \"[v]\" -map 0:a? -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
                     } else {
                         "-y -ss $startSec -i ${quote(input.path)} -t $clipDuration -vf \"$filters\" -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 128k -ar 48000 -movflags +faststart ${quote(output.path)}"
