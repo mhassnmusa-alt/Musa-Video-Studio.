@@ -194,6 +194,8 @@ object FfmpegEngine {
                 elapsed += (segments[i].endMs - segments[i].startMs) - s.transitionDurationMs
             }
             graph += "[" + current + "]null[basev]"
+        } else if (segments.size == 1) {
+            graph += "[v0]null[basev]"
         } else {
             graph += videoLabels.joinToString("") + "concat=n=" + segments.size + ":v=1:a=0[basev]"
         }
@@ -218,7 +220,8 @@ object FfmpegEngine {
                     currentAudio = next
                 }
                 graph += "[" + currentAudio + "]anull[srca]"
-            } else graph += audioLabels.joinToString("") + "concat=n=" + segments.size + ":v=0:a=1[srca]"
+            } else if (segments.size == 1) graph += "[a0]anull[srca]"
+            else graph += audioLabels.joinToString("") + "concat=n=" + segments.size + ":v=0:a=1[srca]"
         }
         if (hasMusic && hasOriginalAudio) {
             graph += "[srca]volume=" + s.sourceAudioVolume + "[original]"
