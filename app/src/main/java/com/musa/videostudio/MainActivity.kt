@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
                     surface = Color(0xFF151D2E)
                 )
             ) {
-                MusaStudioV2App()
+                AllVideoStudioApp()
             }
         }
     }
