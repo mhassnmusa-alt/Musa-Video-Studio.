@@ -71,7 +71,7 @@ object FfmpegEngine {
         mode: ExportMode,
         customHeight: Int,
         customCrf: Int,
-        progress: (Long) -> Unit,
+        progress: (Float) -> Unit,
         complete: (Boolean, String) -> Unit
     ) {
         cancelRequested = false
@@ -86,9 +86,10 @@ object FfmpegEngine {
                 if (mode == ExportMode.PARALLEL_2 || mode == ExportMode.PARALLEL_3) {
                     exportParallel(exe, input, output, height, crf, if (mode == ExportMode.PARALLEL_2) 2 else 3, progress)
                 } else {
+                    val durationMs = probeDuration(exe, input)
+                    require(durationMs > 0L) { "مدة الفيديو غير صالحة لقياس تقدم التصدير." }
                     val args = encodeArgs(exe, input, output, height, crf)
-                    val start = System.currentTimeMillis()
-                    val code = runWithProgress(args, start, progress)
+                    val code = runWithProgress(args, durationMs, progress)
                     check(code == 0 && output.isFile && output.length() > 0L) {
                         "فشل التصدير. رمز FFmpeg: $code"
                     }
@@ -109,15 +110,21 @@ object FfmpegEngine {
             "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output.absolutePath
         )
 
-    private fun runWithProgress(args: List<String>, started: Long, progress: (Long) -> Unit): Int {
+    private fun runWithProgress(args: List<String>, durationMs: Long, progress: (Float) -> Unit): Int {
         check(!cancelRequested) { "أُلغي التصدير." }
         val process = ProcessBuilder(args).redirectErrorStream(true).start()
         active.add(process)
         process.inputStream.bufferedReader().useLines { lines ->
             lines.forEach { line ->
                 if (cancelRequested) process.destroyForcibly()
-                if (line.startsWith("out_time_ms=")) {
-                    main.post { progress(System.currentTimeMillis() - started) }
+                val timestampUs = when {
+                    line.startsWith("out_time_us=") -> line.substringAfter('=').toLongOrNull()
+                    line.startsWith("out_time_ms=") -> line.substringAfter('=').toLongOrNull()?.times(1000L)
+                    else -> null
+                }
+                if (timestampUs != null && durationMs > 0L) {
+                    val fraction = (timestampUs.toDouble() / (durationMs * 1000.0)).toFloat().coerceIn(0f, 0.99f)
+                    main.post { progress(fraction) }
                 }
             }
         }
@@ -144,7 +151,7 @@ object FfmpegEngine {
 
     private fun exportParallel(
         exe: File, input: File, output: File, height: Int, crf: Int, parts: Int,
-        progress: (Long) -> Unit
+        progress: (Float) -> Unit
     ) {
         val duration = probeDuration(exe, input)
         require(duration > 0L) { "مدة الفيديو غير صالحة." }
@@ -175,7 +182,8 @@ object FfmpegEngine {
                             if (line.startsWith("out_time_ms=")) {
                                 val micros = line.substringAfter('=').toLongOrNull() ?: 0L
                                 completed[index] = (micros / 1000L).coerceAtMost(endMs - startMs)
-                                main.post { progress(completed.values.sum()) }
+                                val fraction = (completed.values.sum().toDouble() / duration.toDouble()).toFloat().coerceIn(0f, 0.99f)
+                                main.post { progress(fraction) }
                             }
                         }
                     }
