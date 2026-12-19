@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
@@ -145,7 +144,7 @@ fun MusaStudioV2App() {
             topBar = {
                 TopAppBar(
                     title = { Column {
-                        Text("MUSA VIDEO STUDIO", fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
+                        Text("video M", fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
                         Text("استوديو تحرير الفيديو", fontSize = 11.sp, color = Color.LightGray)
                     } },
                     actions = { TextButton(onClick = { showSettings = true }) { Text("⚙ الإعدادات") } },
@@ -427,7 +426,7 @@ fun MusaStudioV2App() {
         AlertDialog(
             onDismissRequest = { showSettings = false },
             title = { Text("إعدادات البرنامج") },
-            text = { Text("Musa Video Studio\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.2 — بناء تجريبي") },
+            text = { Text("video M\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.2 — بناء تجريبي") },
             confirmButton = { TextButton(onClick = { showSettings = false }) { Text("تم") } }
         )
     }
