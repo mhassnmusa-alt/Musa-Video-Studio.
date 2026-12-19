@@ -137,11 +137,17 @@ class FfmpegExportEngine(private val context: Context) {
                     }
                     var subtitleFile: File? = null
                     if (options.subtitleUri != null || options.subtitleText.isNotBlank()) {
-                        subtitleFile = File(context.cacheDir, "musa_subtitles_" + System.nanoTime() + ".srt")
-                        if (options.subtitleUri != null) {
-                            context.contentResolver.openInputStream(options.subtitleUri)?.use { src -> subtitleFile!!.outputStream().use { dst -> src.copyTo(dst) } }
+                        val subtitleRaw = if (options.subtitleText.isNotBlank()) options.subtitleText else {
+                            context.contentResolver.openInputStream(options.subtitleUri!!)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                                 ?: throw IllegalStateException("تعذر قراءة ملف الترجمة.")
-                        } else subtitleFile!!.writeText(options.subtitleText, Charsets.UTF_8)
+                        }
+                        val subtitleExtension = when {
+                            subtitleRaw.trimStart().startsWith("WEBVTT", true) -> "vtt"
+                            subtitleRaw.contains("[Script Info]", true) || subtitleRaw.contains("Dialogue:", true) -> "ass"
+                            else -> "srt"
+                        }
+                        subtitleFile = File(context.cacheDir, "musa_subtitles_" + System.nanoTime() + "." + subtitleExtension)
+                        subtitleFile!!.writeText(subtitleRaw, Charsets.UTF_8)
                         val color = if (options.subtitleColor == "أصفر") "&H0000FFFF" else "&H00FFFFFF"
                         val fontOption = fontDir?.let { ":fontsdir='" + filterPath(it.absolutePath) + "'" }.orEmpty()
                         val fontName = if (fontDir != null) "custom_font" else "Arial"
