@@ -16,6 +16,20 @@ import java.util.concurrent.atomic.AtomicInteger
 class FfmpegExportEngine(private val context: Context) {
     data class Profile(val label: String, val height: Int?, val crf: Int?, val parallelParts: Int = 1)
     data class Result(val success: Boolean, val output: File?, val message: String)
+    data class RenderOptions(
+        val trimStartMs: Long = 0L, val trimEndMs: Long = 0L,
+        val aspect: String = "أصلي", val zoom: Float = 1f,
+        val offsetX: Float = 0f, val offsetY: Float = 0f,
+        val subtitleUri: Uri? = null, val subtitleText: String = "",
+        val subtitleSize: Int = 22, val subtitleColor: String = "أبيض",
+        val fontUri: Uri? = null, val logoUri: Uri? = null,
+        val logoScale: Float = 1f, val logoOffsetX: Float = 0f, val logoOffsetY: Float = 0f,
+        val audioVolume: Float = 1f
+    ) {
+        fun hasComposition(): Boolean = trimStartMs > 0L || trimEndMs > 0L ||
+            aspect != "أصلي" || zoom != 1f || offsetX != 0f || offsetY != 0f ||
+            subtitleUri != null || subtitleText.isNotBlank() || logoUri != null || audioVolume != 1f
+    }
     private val running = AtomicBoolean(false)
 
     fun inspectEncoders(callback: (Boolean, String) -> Unit) {
@@ -27,7 +41,7 @@ class FfmpegExportEngine(private val context: Context) {
     }
 
     fun exportAv1(source: Uri, profile: Profile, customHeight: Int, customCrf: Int,
-                  progress: (Float) -> Unit, complete: (Result) -> Unit) {
+                  options: RenderOptions = RenderOptions(), progress: (Float) -> Unit, complete: (Result) -> Unit) {
         if (!running.compareAndSet(false, true)) {
             complete(Result(false, null, "هناك عملية تصدير قيد التنفيذ.")); return
         }
@@ -48,18 +62,73 @@ class FfmpegExportEngine(private val context: Context) {
                 val height = profile.height ?: customHeight
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
-                if (profile.parallelParts <= 1) {
-                    val cmd = "-y -i ${quote(input.path)} -vf scale=-2:$height:flags=lanczos -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 48k -movflags +faststart ${quote(output.path)}"
+                val startMs = options.trimStartMs.coerceAtLeast(0L)
+                val endMs = if (options.trimEndMs <= 0L) (duration * 1000).toLong() else options.trimEndMs
+                if (startMs >= endMs || endMs > duration * 1000 + 1000) throw IllegalArgumentException("نطاق القص غير صالح.")
+                if (profile.parallelParts > 1 && options.hasComposition()) {
+                    throw IllegalArgumentException("الضغط المتوازي لا يدعم التعديلات المركبة حالياً. اختر تصديراً عادياً لتطبيقها.")
+                }
+                if (profile.parallelParts > 1) {
+                    runParallel(input, output, height, crf, duration, profile.parallelParts, progress, complete)
+                } else {
+                    val filters = mutableListOf<String>()
+                    val ratio = when (options.aspect) {
+                        "16:9" -> 16.0 / 9.0
+                        "9:16" -> 9.0 / 16.0
+                        "1:1" -> 1.0
+                        "4:3" -> 4.0 / 3.0
+                        "21:9" -> 21.0 / 9.0
+                        else -> 16.0 / 9.0
+                    }
+                    val width = ((height * ratio).toInt() / 2 * 2)
+                    val outHeight = height / 2 * 2
+                    val zoom = options.zoom.coerceIn(1f, 4f)
+                    if (zoom > 1.001f || options.offsetX != 0f || options.offsetY != 0f) {
+                        filters.add("crop=iw/$zoom:ih/$zoom:(iw-iw/$zoom)/2-" + options.offsetX + ":(ih-ih/$zoom)/2-" + options.offsetY)
+                    }
+                    filters.add("scale=$width:$outHeight:force_original_aspect_ratio=increase:flags=lanczos")
+                    filters.add("crop=$width:$outHeight")
+                    filters.add("setsar=1")
+                    var logoFile: File? = null
+                    options.logoUri?.let { uri ->
+                        logoFile = File(context.cacheDir, "musa_logo_" + System.nanoTime())
+                        context.contentResolver.openInputStream(uri)?.use { src -> logoFile!!.outputStream().use { dst -> src.copyTo(dst) } }
+                            ?: throw IllegalStateException("تعذر قراءة ملف الشعار.")
+                    }
+                    var subtitleFile: File? = null
+                    if (options.subtitleUri != null || options.subtitleText.isNotBlank()) {
+                        subtitleFile = File(context.cacheDir, "musa_subtitles_" + System.nanoTime() + ".srt")
+                        if (options.subtitleUri != null) {
+                            context.contentResolver.openInputStream(options.subtitleUri)?.use { src -> subtitleFile!!.outputStream().use { dst -> src.copyTo(dst) } }
+                                ?: throw IllegalStateException("تعذر قراءة ملف الترجمة.")
+                        } else subtitleFile!!.writeText(options.subtitleText, Charsets.UTF_8)
+                        val color = if (options.subtitleColor == "أصفر") "&H0000FFFF" else "&H00FFFFFF"
+                        filters.add("subtitles='" + filterPath(subtitleFile!!.absolutePath) + "':force_style='FontSize=" + options.subtitleSize.coerceIn(12,96) + ",PrimaryColour=" + color + ",Outline=1,Shadow=0,Alignment=2,MarginV=28'")
+                    }
+                    val args = StringBuilder("-y ")
+                    if (startMs > 0) args.append("-ss ").append(seconds(startMs)).append(' ')
+                    args.append("-i ").append(quote(input.path)).append(' ')
+                    if (logoFile != null) args.append("-i ").append(quote(logoFile!!.path)).append(' ')
+                    if (endMs < duration * 1000 - 1) args.append("-t ").append(seconds(endMs - startMs)).append(' ')
+                    if (logoFile != null) {
+                        val logoScale = options.logoScale.coerceIn(0.1f, 5f)
+                        val graph = "[0:v]" + filters.joinToString(",") + "[base];[1:v]scale=w='iw*min(" + (width * 0.14 * logoScale) + "/iw,1)':h=-1[logo];[base][logo]overlay=x='W-w-24+" + options.logoOffsetX.toInt() + "':y='H-h-24+" + options.logoOffsetY.toInt() + "':format=auto[vout]"
+                        args.append("-filter_complex ").append(quote(graph)).append(" -map [vout] -map 0:a? ")
+                    } else if (filters.isNotEmpty()) {
+                        args.append("-vf ").append(quote(filters.joinToString(","))).append(' ')
+                    }
+                    args.append("-c:v libsvtav1 -preset 6 -crf ").append(crf).append(" -c:a aac -b:a 192k ")
+                    if (options.audioVolume != 1f) args.append("-af ").append(quote("volume=" + options.audioVolume.coerceIn(0f,2f))).append(' ')
+                    args.append("-movflags +faststart ").append(quote(output.path))
+                    val cmd = args.toString()
                     FFmpegKit.executeAsync(cmd, { session ->
                         val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
                         if (ok) publishToMovies(output)
-                        input.delete(); running.set(false)
-                        complete(Result(ok, if (ok) output else null, if (ok) "اكتمل تصدير AV1" else "فشل FFmpeg: ${session.failStackTrace ?: session.output.orEmpty().takeLast(1200)}"))
+                        input.delete(); logoFile?.delete(); subtitleFile?.delete(); running.set(false)
+                        complete(Result(ok, if (ok) output else null, if (ok) "اكتمل تصدير AV1 مع التعديلات" else "فشل FFmpeg: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))))
                     }, { }, { stats: Statistics ->
-                        progress((stats.time.toFloat() / (duration.toFloat() * 1000f)).coerceIn(0f, 0.99f))
+                        progress((stats.time.toFloat() / ((endMs - startMs).coerceAtLeast(1L).toFloat())).coerceIn(0f, 0.99f))
                     })
-                } else {
-                    runParallel(input, output, height, crf, duration, profile.parallelParts, progress, complete)
                 }
             } catch (e: Exception) {
                 input.delete(); output.delete(); running.set(false)
@@ -118,5 +187,7 @@ class FfmpegExportEngine(private val context: Context) {
     }
 
     fun cancel() { FFmpegKit.cancel(); running.set(false) }
+    private fun seconds(ms: Long) = "%.3f".format(java.util.Locale.US, ms / 1000.0)
+    private fun filterPath(path: String) = path.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
     private fun quote(path: String) = "\"" + path.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
