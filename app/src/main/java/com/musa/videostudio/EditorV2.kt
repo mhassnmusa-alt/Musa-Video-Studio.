@@ -87,6 +87,7 @@ fun MusaStudioV2App() {
     var previewOffsetX by remember { mutableFloatStateOf(0f) }
     var previewOffsetY by remember { mutableFloatStateOf(0f) }
     var logoScale by remember { mutableFloatStateOf(1f) }
+    var logoOpacity by remember { mutableFloatStateOf(1f) }
     var logoOffsetX by remember { mutableFloatStateOf(0f) }
     var logoOffsetY by remember { mutableFloatStateOf(0f) }
     var audioVolume by remember { mutableFloatStateOf(1f) }
@@ -115,7 +116,7 @@ fun MusaStudioV2App() {
         subtitleText = ""; subtitleSize = 22f; subtitleColor = "أبيض"
         durationMs = 0L; positionMs = 0L; trimStart = 0L; trimEnd = 0L; splitPoints = emptyList()
         aspect = "أصلي"; previewZoom = 1f; previewOffsetX = 0f; previewOffsetY = 0f
-        logoScale = 1f; logoOffsetX = 0f; logoOffsetY = 0f; logoRemoveBackground = false
+        logoScale = 1f; logoOpacity = 1f; logoOffsetX = 0f; logoOffsetY = 0f; logoRemoveBackground = false
         logoBackgroundColor = "FFFFFF"; logoSimilarity = 0.18f; logoBlend = 0.08f
         audioVolume = 1f; musicVolume = 0.7f
         brightness = 0f; contrast = 1f; saturation = 1f; blur = 0f; sharpen = 0f; sepia = false
@@ -148,6 +149,7 @@ fun MusaStudioV2App() {
             previewOffsetX = data.optDouble("previewOffsetX", 0.0).toFloat()
             previewOffsetY = data.optDouble("previewOffsetY", 0.0).toFloat()
             logoScale = data.optDouble("logoScale", 1.0).toFloat()
+            logoOpacity = data.optDouble("logoOpacity", 1.0).toFloat()
             logoOffsetX = data.optDouble("logoOffsetX", 0.0).toFloat()
             logoOffsetY = data.optDouble("logoOffsetY", 0.0).toFloat()
             audioVolume = data.optDouble("audioVolume", 1.0).toFloat()
@@ -172,7 +174,7 @@ fun MusaStudioV2App() {
     LaunchedEffect(
         projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, musicUri, musicVolume, subtitleText, subtitleSize, subtitleColor,
         trimStart, trimEnd, aspect, previewZoom, previewOffsetX, previewOffsetY,
-        logoScale, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
+        logoScale, logoOpacity, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
         saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
         logoRemoveBackground, logoBackgroundColor, logoSimilarity, logoBlend, splitPoints
     ) {
@@ -186,7 +188,7 @@ fun MusaStudioV2App() {
                 .put("trimStart", trimStart).put("trimEnd", trimEnd)
                 .put("aspect", aspect)
                 .put("previewZoom", previewZoom).put("previewOffsetX", previewOffsetX).put("previewOffsetY", previewOffsetY)
-                .put("logoScale", logoScale).put("logoOffsetX", logoOffsetX).put("logoOffsetY", logoOffsetY)
+                .put("logoScale", logoScale).put("logoOpacity", logoOpacity).put("logoOffsetX", logoOffsetX).put("logoOffsetY", logoOffsetY)
                 .put("audioVolume", audioVolume)
                 .put("brightness", brightness).put("contrast", contrast).put("saturation", saturation)
                 .put("blur", blur).put("sharpen", sharpen).put("sepia", sepia)
@@ -494,6 +496,8 @@ fun MusaStudioV2App() {
                                 Text(logoUri?.lastPathSegment ?: "لم يتم اختيار شعار", color = Color.LightGray, fontSize = 11.sp)
                                 Text("حجم الشعار: ${(logoScale * 100).toInt()}%", fontSize = 11.sp)
                                 Slider(value = logoScale, onValueChange = { logoScale = it }, valueRange = 0.2f..3f)
+                                Text("شفافية الشعار: ${(logoOpacity * 100).toInt()}%")
+                                Slider(value = logoOpacity, onValueChange = { logoOpacity = it }, valueRange = 0f..1f)
                                 Text("الموضع الأفقي: ${logoOffsetX.toInt()}", fontSize = 11.sp)
                                 Slider(value = logoOffsetX, onValueChange = { logoOffsetX = it }, valueRange = -350f..350f)
                                 Text("الموضع الرأسي: ${logoOffsetY.toInt()}", fontSize = 11.sp)
@@ -657,6 +661,7 @@ fun MusaStudioV2App() {
                                 fontUri = fontUri,
                                 logoUri = logoUri,
                                 logoScale = logoScale,
+                                logoOpacity = logoOpacity,
                                 logoOffsetX = logoOffsetX,
                                 logoOffsetY = logoOffsetY,
                                 audioVolume = audioVolume,
