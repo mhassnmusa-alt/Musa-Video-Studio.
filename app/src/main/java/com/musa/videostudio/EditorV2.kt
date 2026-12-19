@@ -397,7 +397,40 @@ fun MusaStudioV2App() {
                                         status = "أضيفت علامة تقسيم عند ${formatStudioTime(positionMs)}"
                                     }
                                 }) { Text("إضافة نقطة تقسيم هنا") }
-                                Text("هذه نقاط تقسيم للمشروع؛ إخراج المقاطع كملفات مستقلة يحتاج محرك التصدير.", color = Color.LightGray, fontSize = 10.sp)
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    splitPoints.forEach { point ->
+                                        OutlinedButton(onClick = { splitPoints = splitPoints - point }, contentPadding = PaddingValues(horizontal = 7.dp)) {
+                                            Text("حذف ${formatStudioTime(point)}")
+                                        }
+                                    }
+                                }
+                                OutlinedButton(onClick = { splitPoints = emptyList() }) { Text("مسح كل علامات التقسيم") }
+                                Button(
+                                    onClick = {
+                                        val source = videoUri
+                                        val height = selectedPreset.height ?: customHeight.toIntOrNull() ?: 720
+                                        val crf = selectedPreset.crf ?: customCrf.toIntOrNull() ?: 38
+                                        if (source == null || splitPoints.isEmpty()) {
+                                            status = "استورد فيديو وأضف نقطة تقسيم واحدة على الأقل."
+                                        } else {
+                                            exportBusy = true
+                                            exportProgress = 0f
+                                            status = "جارٍ تصدير المقاطع المنفصلة..."
+                                            ffmpegEngine.exportSplitSegments(
+                                                source, splitPoints, height, crf,
+                                                progress = { value -> exportScope.launch { exportProgress = value } },
+                                                complete = { result -> exportScope.launch {
+                                                    exportBusy = false
+                                                    exportProgress = if (result.success) 1f else exportProgress
+                                                    status = result.message
+                                                } }
+                                            )
+                                        }
+                                    },
+                                    enabled = !exportBusy && splitPoints.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(if (exportBusy) "جارٍ التصدير..." else "تصدير المقاطع كملفات منفصلة") }
+                                Text("يُصدّر كل جزء بين علامتي تقسيم في ملف MP4 مستقل بترميز AV1.", color = Color.LightGray, fontSize = 10.sp)
                             }
                             "نسبة الشاشة" -> {
                                 Text("نسبة وأبعاد الإطار", fontWeight = FontWeight.Bold)
