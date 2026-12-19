@@ -1,7 +1,7 @@
 name: Android APK Build
 on:
   push:
-    branches: [main]
+    branches: [main, video-m-editor-phase1]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Musa-Video-Studio-debug
+          name: video-M-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
