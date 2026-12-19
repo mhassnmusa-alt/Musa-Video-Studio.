@@ -170,13 +170,14 @@ class FfmpegExportEngine(private val context: Context) {
                             context.contentResolver.openInputStream(options.subtitleUri!!)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                                 ?: throw IllegalStateException("تعذر قراءة ملف الترجمة.")
                         }
+                        val adjustedSubtitleRaw = shiftSubtitleTimes(subtitleRaw, startMs, speedFactor)
                         val subtitleExtension = when {
-                            subtitleRaw.trimStart().startsWith("WEBVTT", true) -> "vtt"
-                            subtitleRaw.contains("[Script Info]", true) || subtitleRaw.contains("Dialogue:", true) -> "ass"
+                            adjustedSubtitleRaw.trimStart().startsWith("WEBVTT", true) -> "vtt"
+                            adjustedSubtitleRaw.contains("[Script Info]", true) || adjustedSubtitleRaw.contains("Dialogue:", true) -> "ass"
                             else -> "srt"
                         }
                         subtitleFile = File(context.cacheDir, "musa_subtitles_" + System.nanoTime() + "." + subtitleExtension)
-                        subtitleFile!!.writeText(subtitleRaw, Charsets.UTF_8)
+                        subtitleFile!!.writeText(adjustedSubtitleRaw, Charsets.UTF_8)
                         val color = if (options.subtitleColor == "أصفر") "&H0000FFFF" else "&H00FFFFFF"
                         val fontOption = fontDir?.let { ":fontsdir='" + filterPath(it.absolutePath) + "'" }.orEmpty()
                         val fontName = if (fontDir != null) "custom_font" else "Arial"
@@ -413,6 +414,75 @@ class FfmpegExportEngine(private val context: Context) {
     }.getOrDefault(false)
 
     fun cancel() { FFmpegKit.cancel(); running.set(false) }
+    private fun parseSubtitleTime(value: String): Long? {
+        val parts = value.trim().replace(',', '.').split(':')
+        return runCatching {
+            val seconds = parts.last().toDouble()
+            when (parts.size) {
+                2 -> (parts[0].toLong() * 60_000L) + (seconds * 1000.0).toLong()
+                3 -> (parts[0].toLong() * 3_600_000L) + (parts[1].toLong() * 60_000L) + (seconds * 1000.0).toLong()
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    private fun formatSubtitleTime(ms: Long, ass: Boolean, separator: Char): String {
+        val value = ms.coerceAtLeast(0L)
+        val hours = value / 3_600_000L
+        val minutes = (value % 3_600_000L) / 60_000L
+        val secondsValue = (value % 60_000L) / 1000.0
+        return if (ass) String.format(java.util.Locale.US, "%d:%02d:%05.2f", hours, minutes, secondsValue)
+        else {
+            val seconds = (value % 60_000L) / 1000L
+            val millis = value % 1000L
+            String.format(java.util.Locale.US, "%02d:%02d:%02d%c%03d", hours, minutes, seconds, separator, millis)
+        }
+    }
+
+    private fun shiftSubtitleTimes(raw: String, offsetMs: Long, speed: Float): String {
+        if (offsetMs <= 0L && speed == 1f) return raw
+        val isAss = raw.contains("[Script Info]", true) || raw.contains("Dialogue:", true)
+        if (isAss) {
+            return raw.lineSequence().mapNotNull { line ->
+                if (!line.startsWith("Dialogue:", true)) return@mapNotNull line
+                val fields = line.substringAfter(':').trim().split(',', limit = 10).toMutableList()
+                if (fields.size < 10) return@mapNotNull line
+                val start = parseSubtitleTime(fields[1]) ?: return@mapNotNull line
+                val end = parseSubtitleTime(fields[2]) ?: return@mapNotNull line
+                if (end <= offsetMs) return@mapNotNull null
+                fields[1] = formatSubtitleTime(((start - offsetMs).coerceAtLeast(0L) / speed).toLong(), true, '.')
+                fields[2] = formatSubtitleTime(((end - offsetMs).coerceAtLeast(0L) / speed).toLong(), true, '.')
+                "Dialogue: " + fields.joinToString(",")
+            }.joinToString("\n")
+        }
+        val blocks = raw.replace("\r", "").trim().split(Regex("\n\\s*\n"))
+        val timeRegex = Regex("""\d{1,2}:\d{2}:\d{2}[,.]\d{3}|\d{1,2}:\d{2}[,.]\d{3}""")
+        return blocks.mapNotNull { block ->
+            val lines = block.lines().toMutableList()
+            val index = lines.indexOfFirst { it.contains("-->") }
+            if (index < 0) return@mapNotNull block
+            val line = lines[index]
+            val matches = timeRegex.findAll(line).take(2).toList()
+            if (matches.size != 2) return@mapNotNull block
+            val start = parseSubtitleTime(matches[0].value) ?: return@mapNotNull block
+            val end = parseSubtitleTime(matches[1].value) ?: return@mapNotNull block
+            if (end <= offsetMs) return@mapNotNull null
+            val separator = if (matches[0].value.contains(',')) ',' else '.'
+            val newStart = formatSubtitleTime(((start - offsetMs).coerceAtLeast(0L) / speed).toLong(), false, separator)
+            val newEnd = formatSubtitleTime(((end - offsetMs).coerceAtLeast(0L) / speed).toLong(), false, separator)
+            val rebuilt = StringBuilder()
+            var cursor = 0
+            matches.forEachIndexed { matchIndex, match ->
+                rebuilt.append(line.substring(cursor, match.range.first))
+                rebuilt.append(if (matchIndex == 0) newStart else newEnd)
+                cursor = match.range.last + 1
+            }
+            rebuilt.append(line.substring(cursor))
+            lines[index] = rebuilt.toString()
+            lines.joinToString("\n")
+        }.joinToString("\n\n")
+    }
+
     private fun extensionFor(uri: Uri, fallback: String): String {
         return when (context.contentResolver.getType(uri)?.lowercase()) {
             "audio/mpeg" -> "mp3"
