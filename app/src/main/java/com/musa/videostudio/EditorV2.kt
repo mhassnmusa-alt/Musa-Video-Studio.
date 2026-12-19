@@ -385,6 +385,19 @@ fun MusaStudioV2App() {
                             } },
                             update = { it.player = exoPlayer }
                         )
+                        if (overlayVideoUri != null) {
+                            AndroidView(
+                                modifier = Modifier.align(Alignment.Center).fillMaxWidth(overlayScale).aspectRatio(16f / 9f)
+                                    .offset(x = overlayOffsetX.dp, y = overlayOffsetY.dp).graphicsLayer(alpha = overlayOpacity),
+                                factory = { ctx -> PlayerView(ctx).apply {
+                                    player = overlayPlayer
+                                    useController = false
+                                    setUseTextureView(true)
+                                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                } },
+                                update = { it.player = overlayPlayer }
+                            )
+                        }
                         IconButton(onClick = { fullscreenPreview = true }, modifier = Modifier.align(Alignment.TopEnd)) { Text("⛶", color = Color.White, fontSize = 25.sp) }
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (!activeCue?.text.isNullOrBlank()) {
@@ -429,7 +442,7 @@ fun MusaStudioV2App() {
                 }
 
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("قص", "تحريك واقتصاص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "المؤثرات", "انتقالات", "صوت").forEach { label ->
+                    listOf("قص", "تحريك واقتصاص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "طبقات", "المؤثرات", "انتقالات", "صوت").forEach { label ->
                         FilterChip(selected = tool == label, onClick = { tool = label }, label = { Text(label) })
                     }
                 }
@@ -562,6 +575,20 @@ fun MusaStudioV2App() {
                                 OutlinedButton(onClick = { playbackSpeed = 1f; fadeInMs = 0f; fadeOutMs = 0f }) { Text("إعادة ضبط السرعة والانتقالات") }
                                 Text("تُطبّق السرعة وتلاشي الصورة والصوت عند التصدير. هذه انتقالات تلاشي للمقطع الحالي وليست انتقالات بين مقطعين منفصلين.", color = Color.LightGray, fontSize = 10.sp)
                             }
+                            "طبقات" -> {
+                                Button(onClick = { overlayVideoPicker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة طبقة فيديو فوق المقطع") }
+                                Text(overlayVideoUri?.lastPathSegment ?: "لا توجد طبقة فيديو إضافية", color = Color.LightGray, fontSize = 10.sp)
+                                if (overlayVideoUri != null) OutlinedButton(onClick = { overlayVideoUri = null }) { Text("إزالة الطبقة الإضافية") }
+                                Text("حجم الطبقة: ${(overlayScale * 100).toInt()}%")
+                                Slider(value = overlayScale, onValueChange = { overlayScale = it }, valueRange = 0.1f..0.9f)
+                                Text("شفافية الطبقة: ${(overlayOpacity * 100).toInt()}%")
+                                Slider(value = overlayOpacity, onValueChange = { overlayOpacity = it }, valueRange = 0f..1f)
+                                Text("الموضع الأفقي: ${overlayOffsetX.toInt()}")
+                                Slider(value = overlayOffsetX, onValueChange = { overlayOffsetX = it }, valueRange = -500f..500f)
+                                Text("الموضع الرأسي: ${overlayOffsetY.toInt()}")
+                                Slider(value = overlayOffsetY, onValueChange = { overlayOffsetY = it }, valueRange = -700f..700f)
+                                Text("الطبقة الإضافية صامتة وتُكرر حتى نهاية الفيديو الرئيسي عند التصدير.", color = Color.LightGray, fontSize = 10.sp)
+                            }
                             "المؤثرات" -> {
                                 Text("السطوع: ${(brightness * 100).toInt()}%", fontWeight = FontWeight.Bold)
                                 Slider(value = brightness, onValueChange = { brightness = it }, valueRange = -1f..1f)
@@ -631,6 +658,19 @@ fun MusaStudioV2App() {
                         } },
                         update = { it.player = exoPlayer }
                     )
+                    if (overlayVideoUri != null) {
+                        AndroidView(
+                            modifier = Modifier.align(Alignment.Center).fillMaxWidth(overlayScale).aspectRatio(16f / 9f)
+                                .offset(x = overlayOffsetX.dp, y = overlayOffsetY.dp).graphicsLayer(alpha = overlayOpacity),
+                            factory = { ctx -> PlayerView(ctx).apply {
+                                player = overlayPlayer
+                                useController = false
+                                setUseTextureView(true)
+                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                            } },
+                            update = { it.player = overlayPlayer }
+                        )
+                    }
                     Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -728,6 +768,11 @@ fun MusaStudioV2App() {
                                 logoBackgroundColor = logoBackgroundColor,
                                 logoSimilarity = logoSimilarity,
                                 logoBlend = logoBlend,
+                                overlayVideoUri = overlayVideoUri,
+                                overlayScale = overlayScale,
+                                overlayOpacity = overlayOpacity,
+                                overlayOffsetX = overlayOffsetX,
+                                overlayOffsetY = overlayOffsetY,
                                 playbackSpeed = playbackSpeed,
                                 fadeInMs = fadeInMs.toLong(),
                                 fadeOutMs = fadeOutMs.toLong()
