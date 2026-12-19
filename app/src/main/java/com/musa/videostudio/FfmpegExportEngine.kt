@@ -231,9 +231,12 @@ class FfmpegExportEngine(private val context: Context) {
                     val cmd = args.toString()
                     FFmpegKit.executeAsync(cmd, { session ->
                         val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
-                        if (ok) publishToMovies(output)
+                        val published = if (ok) publishToMovies(output) else false
                         input.delete(); logoFile?.delete(); musicFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively(); running.set(false)
-                        complete(Result(ok, if (ok) output else null, if (ok) "اكتمل تصدير AV1 مع التعديلات" else "فشل FFmpeg: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))))
+                        val message = if (!ok) "فشل FFmpeg: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))
+                            else if (published) "اكتمل تصدير AV1 وحُفظ في Movies/MusaVideoStudio"
+                            else "اكتمل التصدير داخل مساحة التطبيق، لكن تعذر نسخه إلى مجلد Movies."
+                        complete(Result(ok, if (ok) output else null, message))
                     }, { }, { stats: Statistics ->
                         progress((stats.time.toFloat() / (outputDuration.coerceAtLeast(1L).toFloat())).coerceIn(0f, 0.99f))
                     })
