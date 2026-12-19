@@ -2,20 +2,37 @@
 
 **Developer:** موسى حسن موسى سليمان
 
-Android video editor built with Kotlin, Jetpack Compose, Media3 and the FFmpegKit runtime already referenced by the project.
+Android video editor project using Kotlin, Jetpack Compose, Media3 and the FFmpegKit runtime.
 
-## Current phase — video-m-editor-phase1
+## Implemented in the current development branch
+
 - Arabic dark editor workspace and project list.
-- Video import and Media3 playback preview.
-- Full-screen playback preview.
-- Preview-only video zoom/crop and X/Y repositioning controls.
-- Subtitle file import and basic SRT/VTT-style cue preview.
-- Logo import with preview size and X/Y position controls.
-- Timeline seek, trim markers, aspect-ratio selection and split markers.
-- AV1 export profiles remain guarded by a runtime check for the actual `libsvtav1` encoder.
+- Video import, playback preview, full-screen preview and timeline seeking.
+- Persisted project settings and media references using Android SharedPreferences and persisted document permissions.
+- Start/end trimming and timeline split markers.
+- Exporting split markers as separate MP4 files.
+- Output aspect ratios: original, 16:9, 9:16, 1:1, 4:3 and 21:9.
+- Video zoom/crop and X/Y repositioning in the FFmpeg render pipeline.
+- Subtitle import and burn-in path for SRT, WebVTT and ASS; ASS dialogue parsing is also supported in the preview.
+- Imported font file is passed to the FFmpeg subtitles filter through a dedicated fonts directory.
+- Logo overlay with size and X/Y placement; optional chroma-key removal for a selected uniform background color.
+- Image adjustments in the export pipeline: brightness, contrast, saturation, blur, sharpen and sepia.
+- Playback speed, video fade-in/fade-out and corresponding audio tempo/fades.
+- Original audio gain/mute and imported external music track mixing with separate volume.
+- AV1 export profiles with a runtime check for the actual `libsvtav1` encoder.
+- Export progress reporting and publishing output into the app's Movies folder.
 
-## Important limitations — not yet a complete CapCut replacement
-The current editing adjustments for crop/reposition and logo placement are preview-only; they are not yet included in the export render graph. Font selection is not yet connected to subtitle rendering. Subtitle burn-in, audio tracks/mixing, transitions, effects, background removal, multi-layer timeline editing, persistent full project state, and verified 2-/3-way segmented export still require implementation and device testing. The repository must not be described as complete until those features are implemented and tested.
+## Known limitations — not a complete CapCut replacement yet
+
+- The app has not been tested on a physical Android device in this workflow; successful GitHub Actions builds verify compilation only.
+- Preview currently does not reproduce every FFmpeg export effect in real time; the render settings are applied during export.
+- Imported custom font family matching, Arabic shaping, subtitle outline/position and all ASS styling need device-level verification.
+- Chroma-key background removal works only for a selected uniform color; it is not AI object/background segmentation and may remove similar colors in the logo.
+- External music mixing, speed changes, fade timing, and multi-segment exports require real media-file tests on Android.
+- Multiple simultaneous video layers, animated keyframes, transitions between independent clips, advanced masks, AI background removal, motion tracking, stabilization, denoise, and a full multi-track timeline are not implemented yet.
+- Project state is stored locally as editor settings and persisted media URIs; it is not yet a portable project package with copied source media.
+- Parallel AV1 export is available only for the basic no-effects path; composition settings are rejected rather than silently ignored.
 
 ## Build
-Use Android Studio with JDK 17 and build `:app:assembleDebug`. GitHub Actions builds this branch as well as `main`.
+
+Use Android Studio with JDK 17 and run `:app:assembleDebug`. GitHub Actions builds this branch and `main`.
