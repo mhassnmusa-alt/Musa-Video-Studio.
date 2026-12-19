@@ -88,6 +88,8 @@ fun MusaStudioV2App() {
     var logoOffsetX by remember { mutableFloatStateOf(0f) }
     var logoOffsetY by remember { mutableFloatStateOf(0f) }
     var audioVolume by remember { mutableFloatStateOf(1f) }
+    var musicUri by remember { mutableStateOf<Uri?>(null) }
+    var musicVolume by remember { mutableFloatStateOf(0.7f) }
     var brightness by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1f) }
     var saturation by remember { mutableFloatStateOf(1f) }
@@ -116,6 +118,8 @@ fun MusaStudioV2App() {
             subtitleUri = data.optString("subtitleUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             fontUri = data.optString("fontUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             logoUri = data.optString("logoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            musicUri = data.optString("musicUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            musicVolume = data.optDouble("musicVolume", 0.7).toFloat()
             subtitleText = data.optString("subtitleText", "")
             subtitleSize = data.optDouble("subtitleSize", 22.0).toFloat()
             subtitleColor = data.optString("subtitleColor", "أبيض")
@@ -146,7 +150,7 @@ fun MusaStudioV2App() {
     }
 
     LaunchedEffect(
-        projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, subtitleText, subtitleSize, subtitleColor,
+        projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, musicUri, musicVolume, subtitleText, subtitleSize, subtitleColor,
         trimStart, trimEnd, aspect, previewZoom, previewOffsetX, previewOffsetY,
         logoScale, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
         saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
@@ -157,7 +161,7 @@ fun MusaStudioV2App() {
                 .put("videoUri", videoUri?.toString())
                 .put("subtitleUri", subtitleUri?.toString())
                 .put("fontUri", fontUri?.toString())
-                .put("logoUri", logoUri?.toString())
+                .put("logoUri", logoUri?.toString()).put("musicUri", musicUri?.toString()).put("musicVolume", musicVolume)
                 .put("subtitleText", subtitleText).put("subtitleSize", subtitleSize).put("subtitleColor", subtitleColor)
                 .put("trimStart", trimStart).put("trimEnd", trimEnd)
                 .put("aspect", aspect)
@@ -203,6 +207,14 @@ fun MusaStudioV2App() {
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             logoUri = uri; status = "تم اختيار الشعار. ملفات PNG الشفافة تحتفظ بقنوات ألفا."
+        }
+    }
+
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            musicUri = uri
+            status = "تم استيراد مسار صوت خارجي وسيُمزج مع صوت الفيديو عند التصدير."
         }
     }
 
@@ -459,6 +471,11 @@ fun MusaStudioV2App() {
                                 Text("تُطبّق المؤثرات المختارة على الفيديو عند التصدير.", color = Color.LightGray, fontSize = 10.sp)
                             }
                             "صوت" -> {
+                                Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد موسيقى / مسار صوتي") }
+                                Text(musicUri?.lastPathSegment ?: "لم يتم اختيار مسار صوت خارجي", color = Color.LightGray, fontSize = 10.sp)
+                                if (musicUri != null) OutlinedButton(onClick = { musicUri = null }) { Text("إزالة مسار الصوت الخارجي") }
+                                Text("مستوى الموسيقى: ${(musicVolume * 100).toInt()}%")
+                                Slider(value = musicVolume, onValueChange = { musicVolume = it }, valueRange = 0f..2f)
                                 Text("مستوى صوت الفيديو الأصلي: ${(audioVolume * 100).toInt()}%", fontWeight = FontWeight.Bold)
                                 Slider(value = audioVolume, onValueChange = { audioVolume = it }, valueRange = 0f..2f)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -466,7 +483,7 @@ fun MusaStudioV2App() {
                                     OutlinedButton(onClick = { audioVolume = 1f }) { Text("الوضع الأصلي") }
                                     OutlinedButton(onClick = { audioVolume = 1.5f }) { Text("رفع 150%") }
                                 }
-                                Text("يُطبّق مستوى الصوت عند التصدير. إضافة مسار موسيقى خارجي ومزجه ما زالت مرحلة منفصلة.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("يُمزج المسار الخارجي مع صوت الفيديو، ويمكن ضبط مستوى كل منهما أو كتم الصوت الأصلي.", color = Color.LightGray, fontSize = 10.sp)
                             }
                         }
                     }
@@ -562,6 +579,8 @@ fun MusaStudioV2App() {
                                 logoOffsetX = logoOffsetX,
                                 logoOffsetY = logoOffsetY,
                                 audioVolume = audioVolume,
+                                musicUri = musicUri,
+                                musicVolume = musicVolume,
                                 brightness = brightness,
                                 contrast = contrast,
                                 saturation = saturation,
