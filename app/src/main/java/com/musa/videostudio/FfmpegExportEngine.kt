@@ -86,6 +86,7 @@ class FfmpegExportEngine(private val context: Context) {
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
                 val startMs = options.trimStartMs.coerceAtLeast(0L)
                 val endMs = if (options.trimEndMs <= 0L) (duration * 1000).toLong() else options.trimEndMs
+                val speedFactor = options.playbackSpeed.coerceIn(0.5f, 2f)
                 if (startMs >= endMs || endMs > duration * 1000 + 1000) throw IllegalArgumentException("نطاق القص غير صالح.")
                 if (profile.parallelParts > 1 && options.hasComposition()) {
                     throw IllegalArgumentException("الضغط المتوازي لا يدعم التعديلات المركبة حالياً. اختر تصديراً عادياً لتطبيقها.")
@@ -115,11 +116,11 @@ class FfmpegExportEngine(private val context: Context) {
                         filters.add("crop=$width:$outHeight")
                     }
                     filters.add("setsar=1")
-                    if (options.playbackSpeed != 1f) filters.add("setpts=PTS/" + options.playbackSpeed.coerceIn(0.25f,4f))
-                    if (options.fadeInMs > 0L) filters.add("fade=t=in:st=0:d=" + seconds(options.fadeInMs))
+                    if (options.playbackSpeed != 1f) filters.add("setpts=PTS/" + speedFactor)
+                    if (options.fadeInMs > 0L) filters.add("fade=t=in:st=0:d=" + seconds((options.fadeInMs / speedFactor).toLong()))
                     if (options.fadeOutMs > 0L) {
-                        val clipDuration = (endMs - startMs).coerceAtLeast(1L)
-                        val fadeDuration = options.fadeOutMs.coerceAtMost(clipDuration)
+                        val clipDuration = ((endMs - startMs) / speedFactor).toLong().coerceAtLeast(1L)
+                        val fadeDuration = (options.fadeOutMs / speedFactor).toLong().coerceAtMost(clipDuration)
                         filters.add("fade=t=out:st=" + seconds(clipDuration - fadeDuration) + ":d=" + seconds(fadeDuration))
                     }
                     if (options.brightness != 0f || options.contrast != 1f || options.saturation != 1f) {
@@ -179,14 +180,14 @@ class FfmpegExportEngine(private val context: Context) {
                         args.append("-stream_loop -1 -i ").append(quote(musicFile!!.path)).append(' ')
                         idx
                     } else null
-                    val outputDuration = ((endMs - startMs).toDouble() / options.playbackSpeed.coerceIn(0.5f,2f)).toLong()
+                    val outputDuration = ((endMs - startMs).toDouble() / speedFactor).toLong()
                     if (logoFile != null || musicFile != null) {
                         val graph = StringBuilder()
                         if (logoFile != null) {
                             val logoScale = options.logoScale.coerceIn(0.1f, 5f)
                             val keyFilter = if (options.logoRemoveBackground) "format=rgba,colorkey=0x" + options.logoBackgroundColor.filter { it.isLetterOrDigit() }.take(6) + ":" + options.logoSimilarity.coerceIn(0f,1f) + ":" + options.logoBlend.coerceIn(0f,1f) + "," else ""
                             graph.append("[0:v]").append(filters.joinToString(",")).append("[base];[1:v]").append(keyFilter)
-                                .append("scale=w='iw*min(").append(width * 0.14 * logoScale).append("/iw,1)':h=-1[logo];[base][logo]")
+                                .append("scale=w=").append(width * 0.14 * logoScale).append(":h=-1[logo];[base][logo]")
                                 .append("overlay=x='W-w-24+").append(options.logoOffsetX.toInt()).append("':y='H-h-24+").append(options.logoOffsetY.toInt()).append("':format=auto[vout]")
                         } else {
                             graph.append("[0:v]").append(filters.joinToString(",")).append("[vout]")
@@ -196,11 +197,12 @@ class FfmpegExportEngine(private val context: Context) {
                             graph.append(";[").append(originalAudioLabel).append("]volume=").append(options.audioVolume.coerceIn(0f,2f)).append("[a0]")
                             graph.append(";[").append(musicInputIndex).append(":a]volume=").append(options.musicVolume.coerceIn(0f,2f)).append("[a1]")
                             graph.append(";[a0][a1]amix=inputs=2:duration=longest:dropout_transition=2")
-                            if (options.playbackSpeed != 1f) graph.append(",atempo=").append(options.playbackSpeed.coerceIn(0.5f,2f))
-                            if (options.fadeInMs > 0L) graph.append(",afade=t=in:st=0:d=").append(seconds(options.fadeInMs))
+                            if (options.playbackSpeed != 1f) graph.append(",atempo=").append(speedFactor)
+                            if (options.fadeInMs > 0L) graph.append(",afade=t=in:st=0:d=").append(seconds((options.fadeInMs / speedFactor).toLong()))
                             if (options.fadeOutMs > 0L) {
-                                val fadeDuration = options.fadeOutMs.coerceAtMost(endMs - startMs)
-                                graph.append(",afade=t=out:st=").append(seconds((endMs - startMs) - fadeDuration)).append(":d=").append(seconds(fadeDuration))
+                                val clipDuration = ((endMs - startMs) / speedFactor).toLong()
+                                val fadeDuration = (options.fadeOutMs / speedFactor).toLong().coerceAtMost(clipDuration)
+                                graph.append(",afade=t=out:st=").append(seconds(clipDuration - fadeDuration)).append(":d=").append(seconds(fadeDuration))
                             }
                             graph.append("[aout]")
                         }
@@ -212,12 +214,13 @@ class FfmpegExportEngine(private val context: Context) {
                     }
                     if (musicFile == null && (options.audioVolume != 1f || options.playbackSpeed != 1f || options.fadeInMs > 0L || options.fadeOutMs > 0L)) {
                         val audioFilters = mutableListOf<String>()
-                        if (options.playbackSpeed != 1f) audioFilters.add("atempo=" + options.playbackSpeed.coerceIn(0.5f,2f))
+                        if (options.playbackSpeed != 1f) audioFilters.add("atempo=" + speedFactor)
                         if (options.audioVolume != 1f) audioFilters.add("volume=" + options.audioVolume.coerceIn(0f,2f))
-                        if (options.fadeInMs > 0L) audioFilters.add("afade=t=in:st=0:d=" + seconds(options.fadeInMs))
+                        if (options.fadeInMs > 0L) audioFilters.add("afade=t=in:st=0:d=" + seconds((options.fadeInMs / speedFactor).toLong()))
                         if (options.fadeOutMs > 0L) {
-                            val fadeDuration = options.fadeOutMs.coerceAtMost(endMs - startMs)
-                            audioFilters.add("afade=t=out:st=" + seconds((endMs - startMs) - fadeDuration) + ":d=" + seconds(fadeDuration))
+                            val clipDuration = ((endMs - startMs) / speedFactor).toLong()
+                            val fadeDuration = (options.fadeOutMs / speedFactor).toLong().coerceAtMost(clipDuration)
+                            audioFilters.add("afade=t=out:st=" + seconds(clipDuration - fadeDuration) + ":d=" + seconds(fadeDuration))
                         }
                         args.append("-af ").append(quote(audioFilters.joinToString(","))).append(' ')
                     }
@@ -231,7 +234,7 @@ class FfmpegExportEngine(private val context: Context) {
                         input.delete(); logoFile?.delete(); musicFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively(); running.set(false)
                         complete(Result(ok, if (ok) output else null, if (ok) "اكتمل تصدير AV1 مع التعديلات" else "فشل FFmpeg: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))))
                     }, { }, { stats: Statistics ->
-                        progress((stats.time.toFloat() / ((endMs - startMs).coerceAtLeast(1L).toFloat())).coerceIn(0f, 0.99f))
+                        progress((stats.time.toFloat() / (outputDuration.coerceAtLeast(1L).toFloat())).coerceIn(0f, 0.99f))
                     })
                 }
             } catch (e: Exception) {
