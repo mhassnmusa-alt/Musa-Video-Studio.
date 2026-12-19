@@ -419,7 +419,7 @@ fun MusaStudioV2App() {
                     Text(formatStudioTime(positionMs), color = Color.White, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick = { exoPlayer.seekTo(0); positionMs = 0 }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("البداية") }
-                        Button(onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(if (exoPlayer.isPlaying) "إيقاف" else "تشغيل") }
+                        Button(onClick = { if (exoPlayer.isPlaying) { exoPlayer.pause(); overlayPlayer.pause() } else { exoPlayer.play(); if (overlayVideoUri != null) overlayPlayer.play() } }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(if (exoPlayer.isPlaying) "إيقاف" else "تشغيل") }
                     }
                     Text(formatStudioTime(durationMs), color = Color.White, fontSize = 12.sp)
                 }
