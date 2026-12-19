@@ -139,12 +139,12 @@ class FfmpegExportEngine(private val context: Context) {
                     var logoFile: File? = null
                     var musicFile: File? = null
                     options.musicUri?.let { uri ->
-                        musicFile = File(context.cacheDir, "musa_music_" + System.nanoTime())
+                        musicFile = File(context.cacheDir, "musa_music_" + System.nanoTime() + "." + extensionFor(uri, "mp3"))
                         context.contentResolver.openInputStream(uri)?.use { src -> musicFile!!.outputStream().use { dst -> src.copyTo(dst) } }
                             ?: throw IllegalStateException("تعذر قراءة ملف الموسيقى.")
                     }
                     options.logoUri?.let { uri ->
-                        logoFile = File(context.cacheDir, "musa_logo_" + System.nanoTime())
+                        logoFile = File(context.cacheDir, "musa_logo_" + System.nanoTime() + "." + extensionFor(uri, "png"))
                         context.contentResolver.openInputStream(uri)?.use { src -> logoFile!!.outputStream().use { dst -> src.copyTo(dst) } }
                             ?: throw IllegalStateException("تعذر قراءة ملف الشعار.")
                     }
@@ -355,6 +355,21 @@ class FfmpegExportEngine(private val context: Context) {
     }
 
     fun cancel() { FFmpegKit.cancel(); running.set(false) }
+    private fun extensionFor(uri: Uri, fallback: String): String {
+        return when (context.contentResolver.getType(uri)?.lowercase()) {
+            "audio/mpeg" -> "mp3"
+            "audio/mp4", "audio/x-m4a" -> "m4a"
+            "audio/wav", "audio/x-wav" -> "wav"
+            "audio/ogg", "application/ogg" -> "ogg"
+            "audio/flac" -> "flac"
+            "image/png" -> "png"
+            "image/jpeg" -> "jpg"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            else -> fallback
+        }
+    }
+
     private fun seconds(ms: Long) = "%.3f".format(java.util.Locale.US, ms / 1000.0)
     private fun filterPath(path: String) = path.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
     private fun quote(path: String) = "\"" + path.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
