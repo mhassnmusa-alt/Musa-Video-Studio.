@@ -117,6 +117,8 @@ fun MusaStudioV2App() {
             fontUri = data.optString("fontUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             logoUri = data.optString("logoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             subtitleText = data.optString("subtitleText", "")
+            subtitleSize = data.optDouble("subtitleSize", 22.0).toFloat()
+            subtitleColor = data.optString("subtitleColor", "أبيض")
             trimStart = data.optLong("trimStart", 0L)
             trimEnd = data.optLong("trimEnd", 0L)
             aspect = data.optString("aspect", "أصلي")
@@ -144,7 +146,7 @@ fun MusaStudioV2App() {
     }
 
     LaunchedEffect(
-        projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, subtitleText,
+        projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, subtitleText, subtitleSize, subtitleColor,
         trimStart, trimEnd, aspect, previewZoom, previewOffsetX, previewOffsetY,
         logoScale, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
         saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
@@ -156,7 +158,7 @@ fun MusaStudioV2App() {
                 .put("subtitleUri", subtitleUri?.toString())
                 .put("fontUri", fontUri?.toString())
                 .put("logoUri", logoUri?.toString())
-                .put("subtitleText", subtitleText)
+                .put("subtitleText", subtitleText).put("subtitleSize", subtitleSize).put("subtitleColor", subtitleColor)
                 .put("trimStart", trimStart).put("trimEnd", trimEnd)
                 .put("aspect", aspect)
                 .put("previewZoom", previewZoom).put("previewOffsetX", previewOffsetX).put("previewOffsetY", previewOffsetY)
@@ -545,7 +547,7 @@ fun MusaStudioV2App() {
                             videoUri!!, profile, height, crf,
                             options = FfmpegExportEngine.RenderOptions(
                                 trimStartMs = trimStart,
-                                trimEndMs = trimEnd,
+                                trimEndMs = if (durationMs > 0L && trimEnd >= durationMs) 0L else trimEnd,
                                 aspect = aspect,
                                 zoom = previewZoom,
                                 offsetX = previewOffsetX,
