@@ -2,7 +2,7 @@ package com.musa.videostudio
 
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.view.TextureView
+import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -386,15 +387,15 @@ fun MusaStudioV2App() {
                                         previewOffsetY = (previewOffsetY + pan.y).coerceIn(-1200f, 1200f)
                                     }
                                 },
-                            factory = { ctx -> TextureView(ctx).apply { exoPlayer.setVideoTextureView(this) } },
-                            update = { exoPlayer.setVideoTextureView(it) }
+                            factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.player_view_texture, null, false) as PlayerView).apply { player = exoPlayer } },
+                            update = { it.player = exoPlayer }
                         )
                         if (overlayVideoUri != null) {
                             AndroidView(
                                 modifier = Modifier.align(Alignment.Center).fillMaxWidth(overlayScale).aspectRatio(16f / 9f)
                                     .offset(x = overlayOffsetX.dp, y = overlayOffsetY.dp).graphicsLayer(alpha = overlayOpacity),
-                                factory = { ctx -> TextureView(ctx).apply { overlayPlayer.setVideoTextureView(this) } },
-                                update = { overlayPlayer.setVideoTextureView(it) }
+                                factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.player_view_texture, null, false) as PlayerView).apply { player = overlayPlayer } },
+                                update = { it.player = overlayPlayer }
                             )
                         }
                         IconButton(onClick = { fullscreenPreview = true }, modifier = Modifier.align(Alignment.TopEnd)) { Text("⛶", color = Color.White, fontSize = 25.sp) }
@@ -647,15 +648,15 @@ fun MusaStudioV2App() {
                                 previewOffsetY = (previewOffsetY + pan.y).coerceIn(-1800f, 1800f)
                             }
                         },
-                        factory = { ctx -> TextureView(ctx).apply { exoPlayer.setVideoTextureView(this) } },
-                        update = { exoPlayer.setVideoTextureView(it) }
+                        factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.player_view_texture, null, false) as PlayerView).apply { player = exoPlayer } },
+                        update = { it.player = exoPlayer }
                     )
                     if (overlayVideoUri != null) {
                         AndroidView(
                             modifier = Modifier.align(Alignment.Center).fillMaxWidth(overlayScale).aspectRatio(16f / 9f)
                                 .offset(x = overlayOffsetX.dp, y = overlayOffsetY.dp).graphicsLayer(alpha = overlayOpacity),
-                            factory = { ctx -> TextureView(ctx).apply { overlayPlayer.setVideoTextureView(this) } },
-                            update = { overlayPlayer.setVideoTextureView(it) }
+                            factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.player_view_texture, null, false) as PlayerView).apply { player = overlayPlayer } },
+                            update = { it.player = overlayPlayer }
                         )
                     }
                     Column(
