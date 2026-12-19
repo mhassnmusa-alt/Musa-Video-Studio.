@@ -64,6 +64,18 @@ class FfmpegExportEngine(private val context: Context) {
                 if (!ReturnCode.isSuccess(encoderProbe.returnCode) || !encoderProbe.output.orEmpty().contains("libsvtav1", true)) {
                     throw IllegalStateException("مشفّر libsvtav1 غير موجود في المكتبة المضمّنة. لم يتم استخدام ترميز بديل.")
                 }
+                val filterProbe = FFmpegKit.execute("-hide_banner -filters")
+                val filterList = filterProbe.output.orEmpty()
+                if (!ReturnCode.isSuccess(filterProbe.returnCode)) throw IllegalStateException("تعذر فحص فلاتر FFmpeg.")
+                fun requireFilter(name: String, requested: Boolean) {
+                    if (requested && !filterList.contains(name, true)) throw IllegalStateException("فلتر FFmpeg المطلوب غير متوفر: " + name)
+                }
+                requireFilter("subtitles", options.subtitleUri != null || options.subtitleText.isNotBlank())
+                requireFilter("overlay", options.logoUri != null)
+                requireFilter("colorkey", options.logoRemoveBackground && options.logoUri != null)
+                requireFilter("amix", options.musicUri != null)
+                requireFilter("gblur", options.blur > 0f)
+                requireFilter("unsharp", options.sharpen > 0f)
                 val probe = FFprobeKit.execute("-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 ${quote(input.path)}")
                 val duration = probe.output.orEmpty().trim().toDoubleOrNull()
                 if (!ReturnCode.isSuccess(probe.returnCode) || duration == null || duration <= 0.0) throw IllegalStateException("تعذرت قراءة مدة الفيديو.")
