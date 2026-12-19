@@ -93,6 +93,11 @@ fun MusaStudioV2App() {
     var audioVolume by remember { mutableFloatStateOf(1f) }
     var musicUri by remember { mutableStateOf<Uri?>(null) }
     var musicVolume by remember { mutableFloatStateOf(0.7f) }
+    var overlayVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var overlayScale by remember { mutableFloatStateOf(0.35f) }
+    var overlayOpacity by remember { mutableFloatStateOf(0.85f) }
+    var overlayOffsetX by remember { mutableFloatStateOf(0f) }
+    var overlayOffsetY by remember { mutableFloatStateOf(0f) }
     var brightness by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1f) }
     var saturation by remember { mutableFloatStateOf(1f) }
@@ -109,16 +114,30 @@ fun MusaStudioV2App() {
 
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
+    val overlayPlayer = remember { ExoPlayer.Builder(context).build() }
+    DisposableEffect(overlayPlayer) { onDispose { overlayPlayer.release() } }
+    LaunchedEffect(overlayVideoUri) {
+        if (overlayVideoUri != null) {
+            overlayPlayer.setMediaItem(MediaItem.fromUri(overlayVideoUri!!))
+            overlayPlayer.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+            overlayPlayer.volume = 0f
+            overlayPlayer.prepare()
+            overlayPlayer.playWhenReady = true
+        } else {
+            overlayPlayer.pause()
+            overlayPlayer.clearMediaItems()
+        }
+    }
 
     fun resetProject() {
         exoPlayer.clearMediaItems()
-        videoUri = null; subtitleUri = null; fontUri = null; logoUri = null; musicUri = null
+        videoUri = null; subtitleUri = null; fontUri = null; logoUri = null; musicUri = null; overlayVideoUri = null
         subtitleText = ""; subtitleSize = 22f; subtitleColor = "أبيض"
         durationMs = 0L; positionMs = 0L; trimStart = 0L; trimEnd = 0L; splitPoints = emptyList()
         aspect = "أصلي"; previewZoom = 1f; previewOffsetX = 0f; previewOffsetY = 0f
         logoScale = 1f; logoOpacity = 1f; logoOffsetX = 0f; logoOffsetY = 0f; logoRemoveBackground = false
         logoBackgroundColor = "FFFFFF"; logoSimilarity = 0.18f; logoBlend = 0.08f
-        audioVolume = 1f; musicVolume = 0.7f
+        audioVolume = 1f; musicVolume = 0.7f; overlayScale = 0.35f; overlayOpacity = 0.85f; overlayOffsetX = 0f; overlayOffsetY = 0f
         brightness = 0f; contrast = 1f; saturation = 1f; blur = 0f; sharpen = 0f; sepia = false
         playbackSpeed = 1f; fadeInMs = 0f; fadeOutMs = 0f
         status = "مشروع جديد — استورد فيديو للبدء."
@@ -138,6 +157,11 @@ fun MusaStudioV2App() {
             fontUri = data.optString("fontUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             logoUri = data.optString("logoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             musicUri = data.optString("musicUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            overlayVideoUri = data.optString("overlayVideoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            overlayScale = data.optDouble("overlayScale", 0.35).toFloat()
+            overlayOpacity = data.optDouble("overlayOpacity", 0.85).toFloat()
+            overlayOffsetX = data.optDouble("overlayOffsetX", 0.0).toFloat()
+            overlayOffsetY = data.optDouble("overlayOffsetY", 0.0).toFloat()
             musicVolume = data.optDouble("musicVolume", 0.7).toFloat()
             subtitleText = data.optString("subtitleText", "")
             subtitleSize = data.optDouble("subtitleSize", 22.0).toFloat()
@@ -172,7 +196,7 @@ fun MusaStudioV2App() {
     }
 
     LaunchedEffect(
-        projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, musicUri, musicVolume, subtitleText, subtitleSize, subtitleColor,
+        projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, musicUri, musicVolume, overlayVideoUri, overlayScale, overlayOpacity, overlayOffsetX, overlayOffsetY, subtitleText, subtitleSize, subtitleColor,
         trimStart, trimEnd, aspect, previewZoom, previewOffsetX, previewOffsetY,
         logoScale, logoOpacity, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
         saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
@@ -184,6 +208,8 @@ fun MusaStudioV2App() {
                 .put("subtitleUri", subtitleUri?.toString())
                 .put("fontUri", fontUri?.toString())
                 .put("logoUri", logoUri?.toString()).put("musicUri", musicUri?.toString()).put("musicVolume", musicVolume)
+                .put("overlayVideoUri", overlayVideoUri?.toString()).put("overlayScale", overlayScale).put("overlayOpacity", overlayOpacity)
+                .put("overlayOffsetX", overlayOffsetX).put("overlayOffsetY", overlayOffsetY)
                 .put("subtitleText", subtitleText).put("subtitleSize", subtitleSize).put("subtitleColor", subtitleColor)
                 .put("trimStart", trimStart).put("trimEnd", trimEnd)
                 .put("aspect", aspect)
@@ -238,6 +264,14 @@ fun MusaStudioV2App() {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             musicUri = uri
             status = "تم استيراد مسار صوت خارجي وسيُمزج مع صوت الفيديو عند التصدير."
+        }
+    }
+
+    val overlayVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            overlayVideoUri = uri
+            status = "تم استيراد طبقة فيديو إضافية صامتة."
         }
     }
 
