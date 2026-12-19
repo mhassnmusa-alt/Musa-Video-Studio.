@@ -109,6 +109,20 @@ fun MusaStudioV2App() {
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
 
+    fun resetProject() {
+        exoPlayer.clearMediaItems()
+        videoUri = null; subtitleUri = null; fontUri = null; logoUri = null; musicUri = null
+        subtitleText = ""; subtitleSize = 22f; subtitleColor = "أبيض"
+        durationMs = 0L; positionMs = 0L; trimStart = 0L; trimEnd = 0L; splitPoints = emptyList()
+        aspect = "أصلي"; previewZoom = 1f; previewOffsetX = 0f; previewOffsetY = 0f
+        logoScale = 1f; logoOffsetX = 0f; logoOffsetY = 0f; logoRemoveBackground = false
+        logoBackgroundColor = "FFFFFF"; logoSimilarity = 0.18f; logoBlend = 0.08f
+        audioVolume = 1f; musicVolume = 0.7f
+        brightness = 0f; contrast = 1f; saturation = 1f; blur = 0f; sharpen = 0f; sepia = false
+        playbackSpeed = 1f; fadeInMs = 0f; fadeOutMs = 0f
+        status = "مشروع جديد — استورد فيديو للبدء."
+    }
+
     fun restoreProject(name: String) {
         val raw = prefs.getString("project_data_" + name, null) ?: return
         runCatching {
@@ -272,6 +286,7 @@ fun MusaStudioV2App() {
                                 if (projectName.isNotBlank()) {
                                     if (projectName in projectNames) restoreProject(projectName)
                                     else {
+                                        resetProject()
                                         projectNames = (projectNames + projectName).distinct()
                                         prefs.edit().putStringSet("projects", projectNames.toSet()).apply()
                                     }
