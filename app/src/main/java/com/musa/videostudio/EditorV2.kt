@@ -350,7 +350,7 @@ fun MusaStudioV2App() {
                         }
                     }
                 }
-                item { Text("الإصدار 0.2 • واجهة تحرير قيد التطوير", color = Color.Gray, fontSize = 11.sp) }
+                item { Text("الإصدار 0.3 • محرر فيديو قيد التطوير", color = Color.Gray, fontSize = 11.sp) }
             }
         }
     } else {
