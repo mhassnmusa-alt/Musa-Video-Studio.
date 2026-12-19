@@ -86,9 +86,20 @@ class FfmpegExportEngine(private val context: Context) {
                     if (zoom > 1.001f || options.offsetX != 0f || options.offsetY != 0f) {
                         filters.add("crop=iw/$zoom:ih/$zoom:(iw-iw/$zoom)/2-" + options.offsetX + ":(ih-ih/$zoom)/2-" + options.offsetY)
                     }
-                    filters.add("scale=$width:$outHeight:force_original_aspect_ratio=increase:flags=lanczos")
-                    filters.add("crop=$width:$outHeight")
+                    if (options.aspect == "أصلي") {
+                        filters.add("scale=-2:$outHeight:flags=lanczos")
+                    } else {
+                        filters.add("scale=$width:$outHeight:force_original_aspect_ratio=increase:flags=lanczos")
+                        filters.add("crop=$width:$outHeight")
+                    }
                     filters.add("setsar=1")
+                    var fontDir: File? = null
+                    if (options.fontUri != null) {
+                        fontDir = File(context.cacheDir, "musa_fonts_" + System.nanoTime()).apply { mkdirs() }
+                        val fontFile = File(fontDir, "custom_font.ttf")
+                        context.contentResolver.openInputStream(options.fontUri)?.use { src -> fontFile.outputStream().use { dst -> src.copyTo(dst) } }
+                            ?: throw IllegalStateException("تعذر قراءة ملف الخط.")
+                    }
                     var logoFile: File? = null
                     options.logoUri?.let { uri ->
                         logoFile = File(context.cacheDir, "musa_logo_" + System.nanoTime())
@@ -103,7 +114,9 @@ class FfmpegExportEngine(private val context: Context) {
                                 ?: throw IllegalStateException("تعذر قراءة ملف الترجمة.")
                         } else subtitleFile!!.writeText(options.subtitleText, Charsets.UTF_8)
                         val color = if (options.subtitleColor == "أصفر") "&H0000FFFF" else "&H00FFFFFF"
-                        filters.add("subtitles='" + filterPath(subtitleFile!!.absolutePath) + "':force_style='FontSize=" + options.subtitleSize.coerceIn(12,96) + ",PrimaryColour=" + color + ",Outline=1,Shadow=0,Alignment=2,MarginV=28'")
+                        val fontOption = fontDir?.let { ":fontsdir='" + filterPath(it.absolutePath) + "'" }.orEmpty()
+                        val fontName = if (fontDir != null) "custom_font" else "Arial"
+                        filters.add("subtitles='" + filterPath(subtitleFile!!.absolutePath) + "'" + fontOption + ":force_style='FontName=" + fontName + ",FontSize=" + options.subtitleSize.coerceIn(12,96) + ",PrimaryColour=" + color + ",Outline=1,Shadow=0,Alignment=2,MarginV=28'")
                     }
                     val args = StringBuilder("-y ")
                     if (startMs > 0) args.append("-ss ").append(seconds(startMs)).append(' ')
@@ -124,7 +137,7 @@ class FfmpegExportEngine(private val context: Context) {
                     FFmpegKit.executeAsync(cmd, { session ->
                         val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
                         if (ok) publishToMovies(output)
-                        input.delete(); logoFile?.delete(); subtitleFile?.delete(); running.set(false)
+                        input.delete(); logoFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively(); running.set(false)
                         complete(Result(ok, if (ok) output else null, if (ok) "اكتمل تصدير AV1 مع التعديلات" else "فشل FFmpeg: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))))
                     }, { }, { stats: Statistics ->
                         progress((stats.time.toFloat() / ((endMs - startMs).coerceAtLeast(1L).toFloat())).coerceIn(0f, 0.99f))
