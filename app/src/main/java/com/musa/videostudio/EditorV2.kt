@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
@@ -311,7 +313,15 @@ fun MusaStudioV2App() {
                         }
                     } else {
                         AndroidView(
-                            modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = previewZoom, scaleY = previewZoom, translationX = previewOffsetX, translationY = previewOffsetY),
+                            modifier = Modifier.fillMaxSize()
+                                .graphicsLayer(scaleX = previewZoom, scaleY = previewZoom, translationX = previewOffsetX, translationY = previewOffsetY)
+                                .pointerInput(Unit) {
+                                    detectTransformGestures { _, pan, zoomChange, _ ->
+                                        previewZoom = (previewZoom * zoomChange).coerceIn(1f, 2.5f)
+                                        previewOffsetX = (previewOffsetX + pan.x).coerceIn(-900f, 900f)
+                                        previewOffsetY = (previewOffsetY + pan.y).coerceIn(-1200f, 1200f)
+                                    }
+                                },
                             factory = { ctx -> PlayerView(ctx).apply {
                                 player = exoPlayer
                                 useController = false
@@ -541,7 +551,13 @@ fun MusaStudioV2App() {
                         modifier = Modifier.fillMaxSize().graphicsLayer(
                             scaleX = previewZoom, scaleY = previewZoom,
                             translationX = previewOffsetX, translationY = previewOffsetY
-                        ),
+                        ).pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoomChange, _ ->
+                                previewZoom = (previewZoom * zoomChange).coerceIn(1f, 2.5f)
+                                previewOffsetX = (previewOffsetX + pan.x).coerceIn(-1400f, 1400f)
+                                previewOffsetY = (previewOffsetY + pan.y).coerceIn(-1800f, 1800f)
+                            }
+                        },
                         factory = { ctx -> PlayerView(ctx).apply {
                             player = exoPlayer
                             useController = true
