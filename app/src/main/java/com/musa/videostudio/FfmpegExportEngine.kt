@@ -28,12 +28,14 @@ class FfmpegExportEngine(private val context: Context) {
         val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f,
         val blur: Float = 0f, val sharpen: Float = 0f, val sepia: Boolean = false,
         val logoRemoveBackground: Boolean = false, val logoBackgroundColor: String = "FFFFFF",
-        val logoSimilarity: Float = 0.18f, val logoBlend: Float = 0.08f
+        val logoSimilarity: Float = 0.18f, val logoBlend: Float = 0.08f,
+        val playbackSpeed: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L
     ) {
         fun hasComposition(): Boolean = trimStartMs > 0L || trimEndMs > 0L ||
             aspect != "أصلي" || zoom != 1f || offsetX != 0f || offsetY != 0f ||
             subtitleUri != null || subtitleText.isNotBlank() || logoUri != null || audioVolume != 1f ||
-            brightness != 0f || contrast != 1f || saturation != 1f || blur > 0f || sharpen > 0f || sepia || logoRemoveBackground
+            brightness != 0f || contrast != 1f || saturation != 1f || blur > 0f || sharpen > 0f || sepia || logoRemoveBackground ||
+            playbackSpeed != 1f || fadeInMs > 0L || fadeOutMs > 0L
     }
     private val running = AtomicBoolean(false)
 
@@ -98,6 +100,13 @@ class FfmpegExportEngine(private val context: Context) {
                         filters.add("crop=$width:$outHeight")
                     }
                     filters.add("setsar=1")
+                    if (options.playbackSpeed != 1f) filters.add("setpts=PTS/" + options.playbackSpeed.coerceIn(0.25f,4f))
+                    if (options.fadeInMs > 0L) filters.add("fade=t=in:st=0:d=" + seconds(options.fadeInMs))
+                    if (options.fadeOutMs > 0L) {
+                        val clipDuration = (endMs - startMs).coerceAtLeast(1L)
+                        val fadeDuration = options.fadeOutMs.coerceAtMost(clipDuration)
+                        filters.add("fade=t=out:st=" + seconds(clipDuration - fadeDuration) + ":d=" + seconds(fadeDuration))
+                    }
                     if (options.brightness != 0f || options.contrast != 1f || options.saturation != 1f) {
                         filters.add("eq=brightness=" + options.brightness.coerceIn(-1f,1f) + ":contrast=" + options.contrast.coerceIn(0.1f,3f) + ":saturation=" + options.saturation.coerceIn(0f,3f))
                     }
@@ -143,7 +152,12 @@ class FfmpegExportEngine(private val context: Context) {
                         args.append("-vf ").append(quote(filters.joinToString(","))).append(' ')
                     }
                     args.append("-c:v libsvtav1 -preset 6 -crf ").append(crf).append(" -c:a aac -b:a 192k ")
-                    if (options.audioVolume != 1f) args.append("-af ").append(quote("volume=" + options.audioVolume.coerceIn(0f,2f))).append(' ')
+                    if (options.audioVolume != 1f || options.playbackSpeed != 1f) {
+                        val audioFilters = mutableListOf<String>()
+                        if (options.playbackSpeed != 1f) audioFilters.add("atempo=" + options.playbackSpeed.coerceIn(0.5f,2f))
+                        if (options.audioVolume != 1f) audioFilters.add("volume=" + options.audioVolume.coerceIn(0f,2f))
+                        args.append("-af ").append(quote(audioFilters.joinToString(","))).append(' ')
+                    }
                     args.append("-movflags +faststart ").append(quote(output.path))
                     val cmd = args.toString()
                     FFmpegKit.executeAsync(cmd, { session ->
