@@ -289,6 +289,15 @@ fun MusaStudioV2App() {
         }
     }
 
+    LaunchedEffect(positionMs, overlayVideoUri) {
+        if (overlayVideoUri != null) {
+            val overlayDuration = overlayPlayer.duration
+            val target = if (overlayDuration > 0L) positionMs % overlayDuration else positionMs
+            if (kotlin.math.abs(overlayPlayer.currentPosition - target) > 700L) overlayPlayer.seekTo(target)
+            overlayPlayer.playWhenReady = exoPlayer.isPlaying
+        }
+    }
+
     val cues = remember(subtitleText) { parseStudioSubtitles(subtitleText) }
     val activeCue = cues.lastOrNull { positionMs in it.startMs..it.endMs }
     val logoBitmap = remember(logoUri) {
