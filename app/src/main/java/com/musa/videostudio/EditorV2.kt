@@ -125,7 +125,7 @@ fun MusaStudioV2App() {
     }
 
     fun restoreProject(name: String) {
-        val raw = prefs.getString("project_data_" + name, null) ?: return
+        val raw = prefs.getString("project_data_" + name, null) ?: run { resetProject(); return }
         runCatching {
             val data = JSONObject(raw)
             videoUri = data.optString("videoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
