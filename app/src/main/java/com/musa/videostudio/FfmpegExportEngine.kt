@@ -24,11 +24,16 @@ class FfmpegExportEngine(private val context: Context) {
         val subtitleSize: Int = 22, val subtitleColor: String = "أبيض",
         val fontUri: Uri? = null, val logoUri: Uri? = null,
         val logoScale: Float = 1f, val logoOffsetX: Float = 0f, val logoOffsetY: Float = 0f,
-        val audioVolume: Float = 1f
+        val audioVolume: Float = 1f,
+        val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f,
+        val blur: Float = 0f, val sharpen: Float = 0f, val sepia: Boolean = false,
+        val logoRemoveBackground: Boolean = false, val logoBackgroundColor: String = "FFFFFF",
+        val logoSimilarity: Float = 0.18f, val logoBlend: Float = 0.08f
     ) {
         fun hasComposition(): Boolean = trimStartMs > 0L || trimEndMs > 0L ||
             aspect != "أصلي" || zoom != 1f || offsetX != 0f || offsetY != 0f ||
-            subtitleUri != null || subtitleText.isNotBlank() || logoUri != null || audioVolume != 1f
+            subtitleUri != null || subtitleText.isNotBlank() || logoUri != null || audioVolume != 1f ||
+            brightness != 0f || contrast != 1f || saturation != 1f || blur > 0f || sharpen > 0f || sepia || logoRemoveBackground
     }
     private val running = AtomicBoolean(false)
 
@@ -93,6 +98,12 @@ class FfmpegExportEngine(private val context: Context) {
                         filters.add("crop=$width:$outHeight")
                     }
                     filters.add("setsar=1")
+                    if (options.brightness != 0f || options.contrast != 1f || options.saturation != 1f) {
+                        filters.add("eq=brightness=" + options.brightness.coerceIn(-1f,1f) + ":contrast=" + options.contrast.coerceIn(0.1f,3f) + ":saturation=" + options.saturation.coerceIn(0f,3f))
+                    }
+                    if (options.sepia) filters.add("colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131")
+                    if (options.blur > 0f) filters.add("gblur=sigma=" + options.blur.coerceIn(0f,20f))
+                    if (options.sharpen > 0f) filters.add("unsharp=5:5:" + options.sharpen.coerceIn(0f,2f) + ":5:5:0")
                     var fontDir: File? = null
                     if (options.fontUri != null) {
                         fontDir = File(context.cacheDir, "musa_fonts_" + System.nanoTime()).apply { mkdirs() }
@@ -125,7 +136,8 @@ class FfmpegExportEngine(private val context: Context) {
                     if (endMs < duration * 1000 - 1) args.append("-t ").append(seconds(endMs - startMs)).append(' ')
                     if (logoFile != null) {
                         val logoScale = options.logoScale.coerceIn(0.1f, 5f)
-                        val graph = "[0:v]" + filters.joinToString(",") + "[base];[1:v]scale=w='iw*min(" + (width * 0.14 * logoScale) + "/iw,1)':h=-1[logo];[base][logo]overlay=x='W-w-24+" + options.logoOffsetX.toInt() + "':y='H-h-24+" + options.logoOffsetY.toInt() + "':format=auto[vout]"
+                        val keyFilter = if (options.logoRemoveBackground) "format=rgba,colorkey=0x" + options.logoBackgroundColor.filter { it.isLetterOrDigit() }.take(6) + ":" + options.logoSimilarity.coerceIn(0f,1f) + ":" + options.logoBlend.coerceIn(0f,1f) + "," else ""
+                        val graph = "[0:v]" + filters.joinToString(",") + "[base];[1:v]" + keyFilter + "scale=w='iw*min(" + (width * 0.14 * logoScale) + "/iw,1)':h=-1[logo];[base][logo]overlay=x='W-w-24+" + options.logoOffsetX.toInt() + "':y='H-h-24+" + options.logoOffsetY.toInt() + "':format=auto[vout]"
                         args.append("-filter_complex ").append(quote(graph)).append(" -map [vout] -map 0:a? ")
                     } else if (filters.isNotEmpty()) {
                         args.append("-vf ").append(quote(filters.joinToString(","))).append(' ')
