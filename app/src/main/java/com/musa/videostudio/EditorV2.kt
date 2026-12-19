@@ -688,7 +688,12 @@ fun MusaStudioV2App() {
                     Text(if (exportBusy) "جارٍ التصدير..." else if (exportProgress >= 1f) "تم التصدير — إغلاق" else "بدء التصدير")
                 }
             },
-            dismissButton = { TextButton(onClick = { showExport = false }) { Text("إغلاق") } }
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (exportBusy) TextButton(onClick = { ffmpegEngine.cancel(); status = "تم طلب إيقاف التصدير." }) { Text("إيقاف التصدير") }
+                    TextButton(onClick = { showExport = false }) { Text("إغلاق") }
+                }
+            }
         )
     }
 
