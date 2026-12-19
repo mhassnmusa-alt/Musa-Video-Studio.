@@ -100,6 +100,8 @@ fun MusaStudioV2App() {
     var sepia by remember { mutableStateOf(false) }
     var logoRemoveBackground by remember { mutableStateOf(false) }
     var logoBackgroundColor by remember { mutableStateOf("FFFFFF") }
+    var logoSimilarity by remember { mutableFloatStateOf(0.18f) }
+    var logoBlend by remember { mutableFloatStateOf(0.08f) }
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
     var fadeInMs by remember { mutableFloatStateOf(0f) }
     var fadeOutMs by remember { mutableFloatStateOf(0f) }
@@ -146,6 +148,8 @@ fun MusaStudioV2App() {
             fadeOutMs = data.optDouble("fadeOutMs", 0.0).toFloat()
             logoRemoveBackground = data.optBoolean("logoRemoveBackground", false)
             logoBackgroundColor = data.optString("logoBackgroundColor", "FFFFFF")
+            logoSimilarity = data.optDouble("logoSimilarity", 0.18).toFloat()
+            logoBlend = data.optDouble("logoBlend", 0.08).toFloat()
             splitPoints = data.optString("splitPoints", "").split(",").mapNotNull { it.toLongOrNull() }
             status = "تم استعادة إعدادات المشروع."
         }.onFailure { status = "تعذر استعادة بعض إعدادات المشروع: " + it.message }
@@ -156,7 +160,7 @@ fun MusaStudioV2App() {
         trimStart, trimEnd, aspect, previewZoom, previewOffsetX, previewOffsetY,
         logoScale, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
         saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
-        logoRemoveBackground, logoBackgroundColor, splitPoints
+        logoRemoveBackground, logoBackgroundColor, logoSimilarity, logoBlend, splitPoints
     ) {
         if (inEditor) {
             val data = JSONObject()
@@ -174,6 +178,7 @@ fun MusaStudioV2App() {
                 .put("blur", blur).put("sharpen", sharpen).put("sepia", sepia)
                 .put("playbackSpeed", playbackSpeed).put("fadeInMs", fadeInMs).put("fadeOutMs", fadeOutMs)
                 .put("logoRemoveBackground", logoRemoveBackground).put("logoBackgroundColor", logoBackgroundColor)
+                .put("logoSimilarity", logoSimilarity).put("logoBlend", logoBlend)
                 .put("splitPoints", splitPoints.joinToString(","))
             prefs.edit().putString("project_data_" + projectName, data.toString()).apply()
         }
@@ -487,7 +492,11 @@ fun MusaStudioV2App() {
                                         FilterChip(selected = logoBackgroundColor == hex, onClick = { logoBackgroundColor = hex }, label = { Text(title) })
                                     }
                                 }
-                                Text("تنعيم الحواف: تُزال الخلفية ذات اللون المحدد عبر مفتاح لوني؛ لا يزيل الخلفيات المعقدة تلقائياً.", fontSize = 10.sp, color = Color.LightGray)
+                                Text("قوة إزالة اللون: ${(logoSimilarity * 100).toInt()}%")
+                                Slider(value = logoSimilarity, onValueChange = { logoSimilarity = it }, valueRange = 0.05f..0.6f)
+                                Text("تنعيم الحواف: ${(logoBlend * 100).toInt()}%")
+                                Slider(value = logoBlend, onValueChange = { logoBlend = it }, valueRange = 0f..0.5f)
+                                Text("اضبط القوة والتنعيم لتقليل الهالات حول الشعار. إزالة الخلفيات المعقدة تلقائياً غير متاحة.", fontSize = 10.sp, color = Color.LightGray)
                             }
                             "انتقالات" -> {
                                 Text("سرعة المقطع: ${"%.2f".format(playbackSpeed)}×", fontWeight = FontWeight.Bold)
@@ -645,6 +654,8 @@ fun MusaStudioV2App() {
                                 sepia = sepia,
                                 logoRemoveBackground = logoRemoveBackground,
                                 logoBackgroundColor = logoBackgroundColor,
+                                logoSimilarity = logoSimilarity,
+                                logoBlend = logoBlend,
                                 playbackSpeed = playbackSpeed,
                                 fadeInMs = fadeInMs.toLong(),
                                 fadeOutMs = fadeOutMs.toLong()
