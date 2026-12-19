@@ -229,6 +229,67 @@ class FfmpegExportEngine(private val context: Context) {
         }.start()
     }
 
+    fun exportSplitSegments(
+        source: Uri, splitPoints: List<Long>, height: Int, crf: Int,
+        progress: (Float) -> Unit, complete: (Result) -> Unit
+    ) {
+        if (!running.compareAndSet(false, true)) {
+            complete(Result(false, null, "هناك عملية تصدير قيد التنفيذ.")); return
+        }
+        Thread {
+            val input = File(context.cacheDir, "musa_split_source_" + System.nanoTime() + ".mp4")
+            val outputDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
+            val created = mutableListOf<File>()
+            try {
+                context.contentResolver.openInputStream(source)?.use { src -> input.outputStream().use { dst -> src.copyTo(dst) } }
+                    ?: throw IllegalStateException("تعذر فتح الفيديو.")
+                val encoderProbe = FFmpegKit.execute("-hide_banner -encoders")
+                if (!ReturnCode.isSuccess(encoderProbe.returnCode) || !encoderProbe.output.orEmpty().contains("libsvtav1", true)) {
+                    throw IllegalStateException("مشفّر libsvtav1 غير موجود في المكتبة.")
+                }
+                val probe = FFprobeKit.execute("-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 " + quote(input.path))
+                val duration = probe.output.orEmpty().trim().toDoubleOrNull()
+                    ?: throw IllegalStateException("تعذرت قراءة مدة الفيديو.")
+                if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("إعدادات الدقة أو CRF غير صالحة.")
+                val totalMs = (duration * 1000).toLong()
+                val cuts = (listOf(0L) + splitPoints.filter { it > 0L && it < totalMs }.distinct().sorted() + totalMs).distinct().sorted()
+                if (cuts.size < 2) throw IllegalArgumentException("أضف نقطة تقسيم واحدة على الأقل.")
+                val segments = cuts.zipWithNext().filter { it.second - it.first >= 500L }
+                if (segments.isEmpty()) throw IllegalArgumentException("المقاطع الناتجة أقصر من نصف ثانية.")
+                fun encode(index: Int) {
+                    if (index >= segments.size) {
+                        input.delete(); running.set(false)
+                        complete(Result(true, created.lastOrNull(), "اكتمل تصدير " + created.size + " مقطع منفصل إلى مجلد Movies/MusaVideoStudio."))
+                        return
+                    }
+                    val start = segments[index].first
+                    val length = segments[index].second - start
+                    val output = File(outputDir, "video_M_segment_" + (index + 1) + "_" + System.currentTimeMillis() + ".mp4")
+                    val command = "-y -ss " + seconds(start) + " -i " + quote(input.path) +
+                        " -t " + seconds(length) + " -vf scale=-2:" + height +
+                        ":flags=lanczos -c:v libsvtav1 -preset 6 -crf " + crf +
+                        " -c:a aac -b:a 192k -movflags +faststart " + quote(output.path)
+                    FFmpegKit.executeAsync(command, { session ->
+                        val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0L
+                        if (!ok) {
+                            input.delete(); running.set(false)
+                            complete(Result(false, created.lastOrNull(), "فشل تصدير المقطع " + (index + 1) + ": " + (session.failStackTrace ?: session.output.orEmpty().takeLast(900))))
+                        } else {
+                            created.add(output)
+                            publishToMovies(output)
+                            progress((index + 1).toFloat() / segments.size)
+                            encode(index + 1)
+                        }
+                    }, { }, { })
+                }
+                encode(0)
+            } catch (e: Exception) {
+                input.delete(); created.forEach { it.delete() }; running.set(false)
+                complete(Result(false, null, e.message ?: "تعذر تقسيم الفيديو."))
+            }
+        }.start()
+    }
+
     private fun runParallel(input: File, output: File, height: Int, crf: Int, duration: Double, parts: Int,
                             progress: (Float) -> Unit, complete: (Result) -> Unit) {
         if (parts !in 2..3) throw IllegalArgumentException("عدد الأجزاء المدعوم 2 أو 3.")
