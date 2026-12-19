@@ -583,6 +583,9 @@ fun MusaStudioV2App() {
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (!exportBusy && exportProgress >= 1f) {
+                        showExport = false
+                    } else if (!exportBusy) {
                     selectedPreset = localPreset
                     val height = localPreset.height ?: customHeight.toIntOrNull()
                     val crf = localPreset.crf ?: customCrf.toIntOrNull()
@@ -634,8 +637,10 @@ fun MusaStudioV2App() {
                             } }
                         )
                     }
-                    showExport = false
-                }) { Text(if (exportBusy) "جارٍ التصدير" else "بدء التصدير") }
+                    }
+                }, enabled = !exportBusy) {
+                    Text(if (exportBusy) "جارٍ التصدير..." else if (exportProgress >= 1f) "تم التصدير — إغلاق" else "بدء التصدير")
+                }
             },
             dismissButton = { TextButton(onClick = { showExport = false }) { Text("إغلاق") } }
         )
