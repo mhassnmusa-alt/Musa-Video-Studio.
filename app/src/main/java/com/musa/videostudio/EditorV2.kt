@@ -87,6 +87,14 @@ fun MusaStudioV2App() {
     var logoOffsetX by remember { mutableFloatStateOf(0f) }
     var logoOffsetY by remember { mutableFloatStateOf(0f) }
     var audioVolume by remember { mutableFloatStateOf(1f) }
+    var brightness by remember { mutableFloatStateOf(0f) }
+    var contrast by remember { mutableFloatStateOf(1f) }
+    var saturation by remember { mutableFloatStateOf(1f) }
+    var blur by remember { mutableFloatStateOf(0f) }
+    var sharpen by remember { mutableFloatStateOf(0f) }
+    var sepia by remember { mutableStateOf(false) }
+    var logoRemoveBackground by remember { mutableStateOf(false) }
+    var logoBackgroundColor by remember { mutableStateOf("FFFFFF") }
 
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
@@ -259,7 +267,7 @@ fun MusaStudioV2App() {
                 }
 
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("قص", "تحريك واقتصاص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "انتقالات", "صوت").forEach { label ->
+                    listOf("قص", "تحريك واقتصاص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "المؤثرات", "صوت").forEach { label ->
                         FilterChip(selected = tool == label, onClick = { tool = label }, label = { Text(label) })
                     }
                 }
@@ -327,9 +335,35 @@ fun MusaStudioV2App() {
                                 Text("الموضع الرأسي: ${logoOffsetY.toInt()}", fontSize = 11.sp)
                                 Slider(value = logoOffsetY, onValueChange = { logoOffsetY = it }, valueRange = -600f..600f)
                                 OutlinedButton(onClick = { logoScale = 1f; logoOffsetX = 0f; logoOffsetY = 0f }) { Text("إعادة ضبط الشعار") }
-                                Text("PNG الشفاف يحافظ على الحواف الشفافة، وسيُدمج الشعار في الفيديو عند التصدير.", fontSize = 10.sp, color = Color.LightGray)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = logoRemoveBackground, onCheckedChange = { logoRemoveBackground = it })
+                                    Text("إزالة خلفية بلون موحد من الشعار")
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf("FFFFFF" to "أبيض", "000000" to "أسود", "00FF00" to "أخضر", "0000FF" to "أزرق").forEach { (hex, title) ->
+                                        FilterChip(selected = logoBackgroundColor == hex, onClick = { logoBackgroundColor = hex }, label = { Text(title) })
+                                    }
+                                }
+                                Text("تنعيم الحواف: تُزال الخلفية ذات اللون المحدد عبر مفتاح لوني؛ لا يزيل الخلفيات المعقدة تلقائياً.", fontSize = 10.sp, color = Color.LightGray)
                             }
-                            "انتقالات" -> Text("مكتبة الانتقالات والمؤثرات ستُربط بمحرك التركيب. لا يتم تطبيق انتقال وهمي على الفيديو حالياً.", color = Color.LightGray)
+                            "المؤثرات" -> {
+                                Text("السطوع: ${(brightness * 100).toInt()}%", fontWeight = FontWeight.Bold)
+                                Slider(value = brightness, onValueChange = { brightness = it }, valueRange = -1f..1f)
+                                Text("التباين: ${(contrast * 100).toInt()}%")
+                                Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 0.1f..3f)
+                                Text("التشبع: ${(saturation * 100).toInt()}%")
+                                Slider(value = saturation, onValueChange = { saturation = it }, valueRange = 0f..3f)
+                                Text("التمويه: ${blur.toInt()}")
+                                Slider(value = blur, onValueChange = { blur = it }, valueRange = 0f..20f)
+                                Text("زيادة الحدة: ${(sharpen * 100).toInt()}%")
+                                Slider(value = sharpen, onValueChange = { sharpen = it }, valueRange = 0f..2f)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = sepia, onCheckedChange = { sepia = it })
+                                    Text("تأثير سيبيا")
+                                }
+                                OutlinedButton(onClick = { brightness = 0f; contrast = 1f; saturation = 1f; blur = 0f; sharpen = 0f; sepia = false }) { Text("إعادة ضبط المؤثرات") }
+                                Text("تُطبّق المؤثرات المختارة على الفيديو عند التصدير.", color = Color.LightGray, fontSize = 10.sp)
+                            }
                             "صوت" -> {
                                 Text("مستوى صوت الفيديو الأصلي: ${(audioVolume * 100).toInt()}%", fontWeight = FontWeight.Bold)
                                 Slider(value = audioVolume, onValueChange = { audioVolume = it }, valueRange = 0f..2f)
@@ -433,7 +467,15 @@ fun MusaStudioV2App() {
                                 logoScale = logoScale,
                                 logoOffsetX = logoOffsetX,
                                 logoOffsetY = logoOffsetY,
-                                audioVolume = audioVolume
+                                audioVolume = audioVolume,
+                                brightness = brightness,
+                                contrast = contrast,
+                                saturation = saturation,
+                                blur = blur,
+                                sharpen = sharpen,
+                                sepia = sepia,
+                                logoRemoveBackground = logoRemoveBackground,
+                                logoBackgroundColor = logoBackgroundColor
                             ),
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
