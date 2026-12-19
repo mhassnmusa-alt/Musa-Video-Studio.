@@ -619,8 +619,8 @@ fun MusaStudioV2App() {
 }
 
 private fun parseStudioSubtitles(raw: String): List<StudioCue> {
-    val blocks = raw.replace("\r", "").trim().split(Regex("\\n\\s*\\n"))
-    return blocks.mapNotNull { block ->
+    val clean = raw.replace("\r", "")
+    val standard = clean.trim().split(Regex("\\n\\s*\\n")).mapNotNull { block ->
         val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val timeLine = lines.firstOrNull { it.contains("-->") } ?: return@mapNotNull null
         val parts = timeLine.split("-->")
@@ -630,7 +630,16 @@ private fun parseStudioSubtitles(raw: String): List<StudioCue> {
         val timeIndex = lines.indexOf(timeLine)
         val text = lines.drop(timeIndex + 1).joinToString("\n").replace(Regex("<[^>]+>"), "")
         if (text.isBlank()) null else StudioCue(start, end, text)
-    }.sortedBy { it.startMs }
+    }
+    val ass = clean.lineSequence().filter { it.startsWith("Dialogue:", true) }.mapNotNull { line ->
+        val fields = line.substringAfter(':').trim().split(',', limit = 10)
+        if (fields.size < 10) return@mapNotNull null
+        val start = parseStudioTimestamp(fields[1].trim()) ?: return@mapNotNull null
+        val end = parseStudioTimestamp(fields[2].trim()) ?: return@mapNotNull null
+        val text = fields[9].replace("\\N", "\n").replace(Regex("\\{[^}]*}"), "").trim()
+        if (text.isBlank()) null else StudioCue(start, end, text)
+    }.toList()
+    return (standard + ass).sortedBy { it.startMs }
 }
 
 private fun parseStudioTimestamp(value: String): Long? {
