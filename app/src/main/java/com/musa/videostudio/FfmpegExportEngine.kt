@@ -29,13 +29,14 @@ class FfmpegExportEngine(private val context: Context) {
         val blur: Float = 0f, val sharpen: Float = 0f, val sepia: Boolean = false,
         val logoRemoveBackground: Boolean = false, val logoBackgroundColor: String = "FFFFFF",
         val logoSimilarity: Float = 0.18f, val logoBlend: Float = 0.08f,
-        val playbackSpeed: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L
+        val playbackSpeed: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L,
+        val musicUri: Uri? = null, val musicVolume: Float = 0.7f
     ) {
         fun hasComposition(): Boolean = trimStartMs > 0L || trimEndMs > 0L ||
             aspect != "أصلي" || zoom != 1f || offsetX != 0f || offsetY != 0f ||
             subtitleUri != null || subtitleText.isNotBlank() || logoUri != null || audioVolume != 1f ||
             brightness != 0f || contrast != 1f || saturation != 1f || blur > 0f || sharpen > 0f || sepia || logoRemoveBackground ||
-            playbackSpeed != 1f || fadeInMs > 0L || fadeOutMs > 0L
+            playbackSpeed != 1f || fadeInMs > 0L || fadeOutMs > 0L || musicUri != null
     }
     private val running = AtomicBoolean(false)
 
@@ -66,6 +67,8 @@ class FfmpegExportEngine(private val context: Context) {
                 val probe = FFprobeKit.execute("-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 ${quote(input.path)}")
                 val duration = probe.output.orEmpty().trim().toDoubleOrNull()
                 if (!ReturnCode.isSuccess(probe.returnCode) || duration == null || duration <= 0.0) throw IllegalStateException("تعذرت قراءة مدة الفيديو.")
+                val audioProbe = FFprobeKit.execute("-v error -select_streams a -show_entries stream=index -of csv=p=0 ${quote(input.path)}")
+                val hasOriginalAudio = ReturnCode.isSuccess(audioProbe.returnCode) && audioProbe.output.orEmpty().isNotBlank()
                 val height = profile.height ?: customHeight
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
@@ -121,6 +124,12 @@ class FfmpegExportEngine(private val context: Context) {
                             ?: throw IllegalStateException("تعذر قراءة ملف الخط.")
                     }
                     var logoFile: File? = null
+                    var musicFile: File? = null
+                    options.musicUri?.let { uri ->
+                        musicFile = File(context.cacheDir, "musa_music_" + System.nanoTime())
+                        context.contentResolver.openInputStream(uri)?.use { src -> musicFile!!.outputStream().use { dst -> src.copyTo(dst) } }
+                            ?: throw IllegalStateException("تعذر قراءة ملف الموسيقى.")
+                    }
                     options.logoUri?.let { uri ->
                         logoFile = File(context.cacheDir, "musa_logo_" + System.nanoTime())
                         context.contentResolver.openInputStream(uri)?.use { src -> logoFile!!.outputStream().use { dst -> src.copyTo(dst) } }
@@ -142,28 +151,66 @@ class FfmpegExportEngine(private val context: Context) {
                     if (startMs > 0) args.append("-ss ").append(seconds(startMs)).append(' ')
                     args.append("-i ").append(quote(input.path)).append(' ')
                     if (logoFile != null) args.append("-i ").append(quote(logoFile!!.path)).append(' ')
-                    if (endMs < duration * 1000 - 1) args.append("-t ").append(seconds(endMs - startMs)).append(' ')
-                    if (logoFile != null) {
-                        val logoScale = options.logoScale.coerceIn(0.1f, 5f)
-                        val keyFilter = if (options.logoRemoveBackground) "format=rgba,colorkey=0x" + options.logoBackgroundColor.filter { it.isLetterOrDigit() }.take(6) + ":" + options.logoSimilarity.coerceIn(0f,1f) + ":" + options.logoBlend.coerceIn(0f,1f) + "," else ""
-                        val graph = "[0:v]" + filters.joinToString(",") + "[base];[1:v]" + keyFilter + "scale=w='iw*min(" + (width * 0.14 * logoScale) + "/iw,1)':h=-1[logo];[base][logo]overlay=x='W-w-24+" + options.logoOffsetX.toInt() + "':y='H-h-24+" + options.logoOffsetY.toInt() + "':format=auto[vout]"
-                        args.append("-filter_complex ").append(quote(graph)).append(" -map [vout] -map 0:a? ")
+                    var silenceInputIndex: Int? = null
+                    if (musicFile != null && !hasOriginalAudio) {
+                        silenceInputIndex = 1 + if (logoFile != null) 1 else 0
+                        args.append("-f lavfi -t ").append(seconds(endMs - startMs)).append(" -i anullsrc=channel_layout=stereo:sample_rate=48000 ")
+                    }
+                    val musicInputIndex = if (musicFile != null) {
+                        val idx = 1 + (if (logoFile != null) 1 else 0) + (if (silenceInputIndex != null) 1 else 0)
+                        args.append("-stream_loop -1 -i ").append(quote(musicFile!!.path)).append(' ')
+                        idx
+                    } else null
+                    val outputDuration = ((endMs - startMs).toDouble() / options.playbackSpeed.coerceIn(0.5f,2f)).toLong()
+                    if (logoFile != null || musicFile != null) {
+                        val graph = StringBuilder()
+                        if (logoFile != null) {
+                            val logoScale = options.logoScale.coerceIn(0.1f, 5f)
+                            val keyFilter = if (options.logoRemoveBackground) "format=rgba,colorkey=0x" + options.logoBackgroundColor.filter { it.isLetterOrDigit() }.take(6) + ":" + options.logoSimilarity.coerceIn(0f,1f) + ":" + options.logoBlend.coerceIn(0f,1f) + "," else ""
+                            graph.append("[0:v]").append(filters.joinToString(",")).append("[base];[1:v]").append(keyFilter)
+                                .append("scale=w='iw*min(").append(width * 0.14 * logoScale).append("/iw,1)':h=-1[logo];[base][logo]")
+                                .append("overlay=x='W-w-24+").append(options.logoOffsetX.toInt()).append("':y='H-h-24+").append(options.logoOffsetY.toInt()).append("':format=auto[vout]")
+                        } else {
+                            graph.append("[0:v]").append(filters.joinToString(",")).append("[vout]")
+                        }
+                        if (musicFile != null) {
+                            val originalAudioLabel = if (hasOriginalAudio) "0:a" else (silenceInputIndex.toString() + ":a")
+                            graph.append(";[").append(originalAudioLabel).append("]volume=").append(options.audioVolume.coerceIn(0f,2f)).append("[a0]")
+                            graph.append(";[").append(musicInputIndex).append(":a]volume=").append(options.musicVolume.coerceIn(0f,2f)).append("[a1]")
+                            graph.append(";[a0][a1]amix=inputs=2:duration=longest:dropout_transition=2")
+                            if (options.playbackSpeed != 1f) graph.append(",atempo=").append(options.playbackSpeed.coerceIn(0.5f,2f))
+                            if (options.fadeInMs > 0L) graph.append(",afade=t=in:st=0:d=").append(seconds(options.fadeInMs))
+                            if (options.fadeOutMs > 0L) {
+                                val fadeDuration = options.fadeOutMs.coerceAtMost(endMs - startMs)
+                                graph.append(",afade=t=out:st=").append(seconds((endMs - startMs) - fadeDuration)).append(":d=").append(seconds(fadeDuration))
+                            }
+                            graph.append("[aout]")
+                        }
+                        args.append("-filter_complex ").append(quote(graph.toString())).append(" -map [vout] ")
+                        if (musicFile != null) args.append("-map [aout] ")
+                        else args.append("-map 0:a? ")
                     } else if (filters.isNotEmpty()) {
                         args.append("-vf ").append(quote(filters.joinToString(","))).append(' ')
                     }
-                    args.append("-c:v libsvtav1 -preset 6 -crf ").append(crf).append(" -c:a aac -b:a 192k ")
-                    if (options.audioVolume != 1f || options.playbackSpeed != 1f) {
+                    if (musicFile == null && (options.audioVolume != 1f || options.playbackSpeed != 1f || options.fadeInMs > 0L || options.fadeOutMs > 0L)) {
                         val audioFilters = mutableListOf<String>()
                         if (options.playbackSpeed != 1f) audioFilters.add("atempo=" + options.playbackSpeed.coerceIn(0.5f,2f))
                         if (options.audioVolume != 1f) audioFilters.add("volume=" + options.audioVolume.coerceIn(0f,2f))
+                        if (options.fadeInMs > 0L) audioFilters.add("afade=t=in:st=0:d=" + seconds(options.fadeInMs))
+                        if (options.fadeOutMs > 0L) {
+                            val fadeDuration = options.fadeOutMs.coerceAtMost(endMs - startMs)
+                            audioFilters.add("afade=t=out:st=" + seconds((endMs - startMs) - fadeDuration) + ":d=" + seconds(fadeDuration))
+                        }
                         args.append("-af ").append(quote(audioFilters.joinToString(","))).append(' ')
                     }
+                    args.append("-t ").append(seconds(outputDuration)).append(' ')
+                    args.append("-c:v libsvtav1 -preset 6 -crf ").append(crf).append(" -c:a aac -b:a 192k ")
                     args.append("-movflags +faststart ").append(quote(output.path))
                     val cmd = args.toString()
                     FFmpegKit.executeAsync(cmd, { session ->
                         val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
                         if (ok) publishToMovies(output)
-                        input.delete(); logoFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively(); running.set(false)
+                        input.delete(); logoFile?.delete(); musicFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively(); running.set(false)
                         complete(Result(ok, if (ok) output else null, if (ok) "اكتمل تصدير AV1 مع التعديلات" else "فشل FFmpeg: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))))
                     }, { }, { stats: Statistics ->
                         progress((stats.time.toFloat() / ((endMs - startMs).coerceAtLeast(1L).toFloat())).coerceIn(0f, 0.99f))
