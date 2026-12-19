@@ -31,13 +31,15 @@ class FfmpegExportEngine(private val context: Context) {
         val logoRemoveBackground: Boolean = false, val logoBackgroundColor: String = "FFFFFF",
         val logoSimilarity: Float = 0.18f, val logoBlend: Float = 0.08f,
         val playbackSpeed: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L,
-        val musicUri: Uri? = null, val musicVolume: Float = 0.7f
+        val musicUri: Uri? = null, val musicVolume: Float = 0.7f,
+        val overlayVideoUri: Uri? = null, val overlayScale: Float = 0.35f,
+        val overlayOpacity: Float = 0.85f, val overlayOffsetX: Float = 0f, val overlayOffsetY: Float = 0f
     ) {
         fun hasComposition(): Boolean = trimStartMs > 0L || trimEndMs > 0L ||
             aspect != "أصلي" || zoom != 1f || offsetX != 0f || offsetY != 0f ||
             subtitleUri != null || subtitleText.isNotBlank() || logoUri != null || audioVolume != 1f ||
             brightness != 0f || contrast != 1f || saturation != 1f || blur > 0f || sharpen > 0f || sepia || logoRemoveBackground ||
-            playbackSpeed != 1f || fadeInMs > 0L || fadeOutMs > 0L || musicUri != null
+            playbackSpeed != 1f || fadeInMs > 0L || fadeOutMs > 0L || musicUri != null || overlayVideoUri != null
     }
     private val running = AtomicBoolean(false)
 
@@ -72,7 +74,7 @@ class FfmpegExportEngine(private val context: Context) {
                     if (requested && !filterList.contains(name, true)) throw IllegalStateException("فلتر FFmpeg المطلوب غير متوفر: " + name)
                 }
                 requireFilter("subtitles", options.subtitleUri != null || options.subtitleText.isNotBlank())
-                requireFilter("overlay", options.logoUri != null)
+                requireFilter("overlay", options.logoUri != null || options.overlayVideoUri != null)
                 requireFilter("colorkey", options.logoRemoveBackground && options.logoUri != null)
                 requireFilter("amix", options.musicUri != null)
                 requireFilter("gblur", options.blur > 0f)
@@ -138,6 +140,7 @@ class FfmpegExportEngine(private val context: Context) {
                             ?: throw IllegalStateException("تعذر قراءة ملف الخط.")
                     }
                     var logoFile: File? = null
+                    var overlayFile: File? = null
                     var musicFile: File? = null
                     options.musicUri?.let { uri ->
                         musicFile = File(context.cacheDir, "musa_music_" + System.nanoTime() + "." + extensionFor(uri, "mp3"))
@@ -148,6 +151,11 @@ class FfmpegExportEngine(private val context: Context) {
                         logoFile = File(context.cacheDir, "musa_logo_" + System.nanoTime() + "." + extensionFor(uri, "png"))
                         context.contentResolver.openInputStream(uri)?.use { src -> logoFile!!.outputStream().use { dst -> src.copyTo(dst) } }
                             ?: throw IllegalStateException("تعذر قراءة ملف الشعار.")
+                    }
+                    options.overlayVideoUri?.let { uri ->
+                        overlayFile = File(context.cacheDir, "musa_overlay_" + System.nanoTime() + "." + extensionFor(uri, "mp4"))
+                        context.contentResolver.openInputStream(uri)?.use { src -> overlayFile!!.outputStream().use { dst -> src.copyTo(dst) } }
+                            ?: throw IllegalStateException("تعذر قراءة طبقة الفيديو الإضافية.")
                     }
                     var subtitleFile: File? = null
                     if (options.subtitleUri != null || options.subtitleText.isNotBlank()) {
@@ -170,28 +178,54 @@ class FfmpegExportEngine(private val context: Context) {
                     val args = StringBuilder("-y ")
                     if (startMs > 0) args.append("-ss ").append(seconds(startMs)).append(' ')
                     args.append("-i ").append(quote(input.path)).append(' ')
-                    if (logoFile != null) args.append("-i ").append(quote(logoFile!!.path)).append(' ')
+                    var nextInputIndex = 1
+                    val logoInputIndex = if (logoFile != null) {
+                        args.append("-i ").append(quote(logoFile!!.path)).append(' ')
+                        nextInputIndex++
+                        nextInputIndex - 1
+                    } else null
+                    val overlayInputIndex = if (overlayFile != null) {
+                        args.append("-stream_loop -1 -i ").append(quote(overlayFile!!.path)).append(' ')
+                        nextInputIndex++
+                        nextInputIndex - 1
+                    } else null
                     var silenceInputIndex: Int? = null
                     if (musicFile != null && !hasOriginalAudio) {
-                        silenceInputIndex = 1 + if (logoFile != null) 1 else 0
+                        silenceInputIndex = nextInputIndex++
                         args.append("-f lavfi -t ").append(seconds(endMs - startMs)).append(" -i anullsrc=channel_layout=stereo:sample_rate=48000 ")
                     }
                     val musicInputIndex = if (musicFile != null) {
-                        val idx = 1 + (if (logoFile != null) 1 else 0) + (if (silenceInputIndex != null) 1 else 0)
+                        val idx = nextInputIndex++
                         args.append("-stream_loop -1 -i ").append(quote(musicFile!!.path)).append(' ')
                         idx
                     } else null
                     val outputDuration = ((endMs - startMs).toDouble() / speedFactor).toLong()
-                    if (logoFile != null || musicFile != null) {
+                    if (logoFile != null || overlayFile != null || musicFile != null) {
                         val graph = StringBuilder()
+                        graph.append("[0:v]").append(filters.joinToString(",")).append("[base]")
+                        var currentVideoLabel = "base"
                         if (logoFile != null) {
                             val logoScale = options.logoScale.coerceIn(0.1f, 5f)
-                            val keyFilter = "format=rgba," + (if (options.logoRemoveBackground) "colorkey=0x" + options.logoBackgroundColor.filter { it.isLetterOrDigit() }.take(6) + ":" + options.logoSimilarity.coerceIn(0f,1f) + ":" + options.logoBlend.coerceIn(0f,1f) + "," else "") + "colorchannelmixer=aa=" + options.logoOpacity.coerceIn(0f,1f) + ","
-                            graph.append("[0:v]").append(filters.joinToString(",")).append("[base];[1:v]").append(keyFilter)
-                                .append("scale=w=").append(width * 0.14 * logoScale).append(":h=-1[logo];[base][logo]")
-                                .append("overlay=x='W-w-24+").append(options.logoOffsetX.toInt()).append("':y='H-h-24+").append(options.logoOffsetY.toInt()).append("':format=auto[vout]")
+                            val keyFilter = "format=rgba," +
+                                (if (options.logoRemoveBackground) "colorkey=0x" + options.logoBackgroundColor.filter { it.isLetterOrDigit() }.take(6) + ":" + options.logoSimilarity.coerceIn(0f,1f) + ":" + options.logoBlend.coerceIn(0f,1f) + "," else "") +
+                                "colorchannelmixer=aa=" + options.logoOpacity.coerceIn(0f,1f) + ","
+                            graph.append(";[").append(logoInputIndex).append(":v]").append(keyFilter)
+                                .append("scale=w=").append(width * 0.14 * logoScale).append(":h=-1[logo];[")
+                                .append(currentVideoLabel).append("][logo]overlay=x='W-w-24+")
+                                .append(options.logoOffsetX.toInt()).append("':y='H-h-24+")
+                                .append(options.logoOffsetY.toInt()).append("':format=auto[vlogo]")
+                            currentVideoLabel = "vlogo"
+                        }
+                        if (overlayFile != null) {
+                            graph.append(";[").append(overlayInputIndex).append(":v]scale=w=")
+                                .append(width * options.overlayScale.coerceIn(0.1f, 0.9f))
+                                .append(":h=-1,format=rgba,colorchannelmixer=aa=")
+                                .append(options.overlayOpacity.coerceIn(0f,1f)).append("[overlay]")
+                            graph.append(";[").append(currentVideoLabel).append("][overlay]overlay=x='W-w-24+")
+                                .append(options.overlayOffsetX.toInt()).append("':y='H-h-24+")
+                                .append(options.overlayOffsetY.toInt()).append("':format=auto:eof_action=repeat[vout]")
                         } else {
-                            graph.append("[0:v]").append(filters.joinToString(",")).append("[vout]")
+                            graph.append(";[").append(currentVideoLabel).append("]null[vout]")
                         }
                         if (musicFile != null) {
                             val originalAudioLabel = if (hasOriginalAudio) "0:a" else (silenceInputIndex.toString() + ":a")
@@ -232,7 +266,7 @@ class FfmpegExportEngine(private val context: Context) {
                     FFmpegKit.executeAsync(cmd, { session ->
                         val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
                         val published = if (ok) publishToMovies(output) else false
-                        input.delete(); logoFile?.delete(); musicFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively(); running.set(false)
+                        input.delete(); logoFile?.delete(); overlayFile?.delete(); musicFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively(); running.set(false)
                         val message = if (!ok) "فشل FFmpeg: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))
                             else if (published) "اكتمل تصدير AV1 وحُفظ في Movies/MusaVideoStudio"
                             else "اكتمل التصدير داخل مساحة التطبيق، لكن تعذر نسخه إلى مجلد Movies."
@@ -383,6 +417,10 @@ class FfmpegExportEngine(private val context: Context) {
             "image/jpeg" -> "jpg"
             "image/webp" -> "webp"
             "image/gif" -> "gif"
+            "video/mp4" -> "mp4"
+            "video/webm" -> "webm"
+            "video/quicktime" -> "mov"
+            "video/x-matroska" -> "mkv"
             else -> fallback
         }
     }
