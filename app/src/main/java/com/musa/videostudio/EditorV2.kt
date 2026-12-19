@@ -2,7 +2,6 @@ package com.musa.videostudio
 
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.view.ViewGroup
 import android.view.TextureView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,7 +32,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -388,12 +386,8 @@ fun MusaStudioV2App() {
                                         previewOffsetY = (previewOffsetY + pan.y).coerceIn(-1200f, 1200f)
                                     }
                                 },
-                            factory = { ctx -> PlayerView(ctx).apply {
-                                player = exoPlayer
-                                useController = false
-                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                            } },
-                            update = { it.player = exoPlayer }
+                            factory = { ctx -> TextureView(ctx).apply { exoPlayer.setVideoTextureView(this) } },
+                            update = { exoPlayer.setVideoTextureView(it) }
                         )
                         if (overlayVideoUri != null) {
                             AndroidView(
@@ -653,15 +647,8 @@ fun MusaStudioV2App() {
                                 previewOffsetY = (previewOffsetY + pan.y).coerceIn(-1800f, 1800f)
                             }
                         },
-                        factory = { ctx -> PlayerView(ctx).apply {
-                            player = exoPlayer
-                            useController = true
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                        } },
-                        update = { it.player = exoPlayer }
+                        factory = { ctx -> TextureView(ctx).apply { exoPlayer.setVideoTextureView(this) } },
+                        update = { exoPlayer.setVideoTextureView(it) }
                     )
                     if (overlayVideoUri != null) {
                         AndroidView(
@@ -672,7 +659,8 @@ fun MusaStudioV2App() {
                         )
                     }
                     Column(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 28.dp),
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp)
+                            .background(Color(0xAA080D19), RoundedCornerShape(12.dp)).padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         if (!activeCue?.text.isNullOrBlank()) {
@@ -682,11 +670,24 @@ fun MusaStudioV2App() {
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                             }
                         }
-                        logoBitmap?.let {
-                            Image(bitmap = it, contentDescription = "الشعار",
-                                modifier = Modifier.align(Alignment.End).offset(x = logoOffsetX.dp, y = logoOffsetY.dp)
-                                    .size((54f * logoScale).dp).graphicsLayer(alpha = logoOpacity).padding(6.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(formatStudioTime(positionMs), color = Color.White, fontSize = 11.sp)
+                            Button(onClick = {
+                                if (exoPlayer.isPlaying) { exoPlayer.pause(); overlayPlayer.pause() }
+                                else { exoPlayer.play(); if (overlayVideoUri != null) overlayPlayer.play() }
+                            }) { Text(if (exoPlayer.isPlaying) "إيقاف" else "تشغيل") }
+                            Text(formatStudioTime(durationMs), color = Color.White, fontSize = 11.sp)
                         }
+                        Slider(
+                            value = if (durationMs > 0L) positionMs.toFloat().coerceIn(0f, durationMs.toFloat()) else 0f,
+                            onValueChange = { value -> positionMs = value.toLong(); exoPlayer.seekTo(positionMs) },
+                            valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat()
+                        )
+                    }
+                    logoBitmap?.let {
+                        Image(bitmap = it, contentDescription = "الشعار",
+                            modifier = Modifier.align(Alignment.BottomEnd).offset(x = logoOffsetX.dp, y = logoOffsetY.dp)
+                                .size((54f * logoScale).dp).graphicsLayer(alpha = logoOpacity).padding(6.dp))
                     }
                     TextButton(onClick = { fullscreenPreview = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                         Text("إغلاق ✕", color = Color.White)
