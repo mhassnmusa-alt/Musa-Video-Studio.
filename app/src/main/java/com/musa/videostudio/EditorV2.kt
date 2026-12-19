@@ -358,7 +358,7 @@ fun MusaStudioV2App() {
                                     Text(activeCue!!.text, color = if (subtitleColor == "أصفر") Color.Yellow else Color.White, fontSize = subtitleSize.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                                 }
                             }
-                            logoBitmap?.let { Image(bitmap = it, contentDescription = "الشعار", modifier = Modifier.align(Alignment.End).offset(x = logoOffsetX.dp, y = logoOffsetY.dp).size((54f * logoScale).dp).padding(6.dp)) }
+                            logoBitmap?.let { Image(bitmap = it, contentDescription = "الشعار", modifier = Modifier.align(Alignment.End).offset(x = logoOffsetX.dp, y = logoOffsetY.dp).size((54f * logoScale).dp).graphicsLayer(alpha = logoOpacity).padding(6.dp)) }
                         }
                     }
                 }
@@ -597,6 +597,23 @@ fun MusaStudioV2App() {
                         } },
                         update = { it.player = exoPlayer }
                     )
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (!activeCue?.text.isNullOrBlank()) {
+                            Surface(color = Color(0x99000000), shape = RoundedCornerShape(5.dp)) {
+                                Text(activeCue!!.text, color = if (subtitleColor == "أصفر") Color.Yellow else Color.White,
+                                    fontSize = subtitleSize.sp, textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            }
+                        }
+                        logoBitmap?.let {
+                            Image(bitmap = it, contentDescription = "الشعار",
+                                modifier = Modifier.align(Alignment.End).offset(x = logoOffsetX.dp, y = logoOffsetY.dp)
+                                    .size((54f * logoScale).dp).graphicsLayer(alpha = logoOpacity).padding(6.dp))
+                        }
+                    }
                     TextButton(onClick = { fullscreenPreview = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                         Text("إغلاق ✕", color = Color.White)
                     }
