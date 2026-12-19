@@ -19,6 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -76,6 +80,13 @@ fun MusaStudioV2App() {
     val exportScope = rememberCoroutineScope()
     val ffmpegEngine = remember { FfmpegExportEngine(context) }
     var exportBusy by remember { mutableStateOf(false) }
+    var fullscreenPreview by remember { mutableStateOf(false) }
+    var previewZoom by remember { mutableFloatStateOf(1f) }
+    var previewOffsetX by remember { mutableFloatStateOf(0f) }
+    var previewOffsetY by remember { mutableFloatStateOf(0f) }
+    var logoScale by remember { mutableFloatStateOf(1f) }
+    var logoOffsetX by remember { mutableFloatStateOf(0f) }
+    var logoOffsetY by remember { mutableFloatStateOf(0f) }
 
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
@@ -196,7 +207,7 @@ fun MusaStudioV2App() {
                         }
                     } else {
                         AndroidView(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = previewZoom, scaleY = previewZoom, translationX = previewOffsetX, translationY = previewOffsetY),
                             factory = { ctx -> PlayerView(ctx).apply {
                                 player = exoPlayer
                                 useController = false
@@ -204,13 +215,14 @@ fun MusaStudioV2App() {
                             } },
                             update = { it.player = exoPlayer }
                         )
+                        IconButton(onClick = { fullscreenPreview = true }, modifier = Modifier.align(Alignment.TopEnd)) { Text("⛶", color = Color.White, fontSize = 25.sp) }
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (!activeCue?.text.isNullOrBlank()) {
                                 Surface(color = Color(0x99000000), shape = RoundedCornerShape(5.dp)) {
                                     Text(activeCue!!.text, color = if (subtitleColor == "أصفر") Color.Yellow else Color.White, fontSize = subtitleSize.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                                 }
                             }
-                            logoBitmap?.let { Image(bitmap = it, contentDescription = "الشعار", modifier = Modifier.size(54.dp).align(Alignment.End).padding(6.dp)) }
+                            logoBitmap?.let { Image(bitmap = it, contentDescription = "الشعار", modifier = Modifier.align(Alignment.End).offset(x = logoOffsetX.dp, y = logoOffsetY.dp).size((54f * logoScale).dp).padding(6.dp)) }
                         }
                     }
                 }
@@ -247,7 +259,7 @@ fun MusaStudioV2App() {
                 }
 
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("قص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "انتقالات", "صوت").forEach { label ->
+                    listOf("قص", "تحريك واقتصاص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "انتقالات", "صوت").forEach { label ->
                         FilterChip(selected = tool == label, onClick = { tool = label }, label = { Text(label) })
                     }
                 }
@@ -255,6 +267,17 @@ fun MusaStudioV2App() {
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         when (tool) {
+                            "تحريك واقتصاص" -> {
+                                Text("تحريك الفيديو داخل إطار المعاينة", fontWeight = FontWeight.Bold)
+                                Text("التكبير / الاقتصاص: ${(previewZoom * 100).toInt()}%", fontSize = 11.sp)
+                                Slider(value = previewZoom, onValueChange = { previewZoom = it }, valueRange = 1f..2.5f)
+                                Text("الإزاحة الأفقية: ${previewOffsetX.toInt()} px", fontSize = 11.sp)
+                                Slider(value = previewOffsetX, onValueChange = { previewOffsetX = it }, valueRange = -500f..500f)
+                                Text("الإزاحة الرأسية: ${previewOffsetY.toInt()} px", fontSize = 11.sp)
+                                Slider(value = previewOffsetY, onValueChange = { previewOffsetY = it }, valueRange = -700f..700f)
+                                OutlinedButton(onClick = { previewZoom = 1f; previewOffsetX = 0f; previewOffsetY = 0f }) { Text("إعادة ضبط التحريك والاقتصاص") }
+                                Text("هذه التعديلات مطبقة على المعاينة حالياً؛ لم تُربط بعد بمسار الرندر النهائي.", color = Color(0xFFFFCC80), fontSize = 10.sp)
+                            }
                             "قص" -> {
                                 Text("قص بداية ونهاية الفيديو", fontWeight = FontWeight.Bold)
                                 Text("البداية: ${formatStudioTime(trimStart)}", fontSize = 11.sp)
@@ -297,7 +320,14 @@ fun MusaStudioV2App() {
                             "الشعار" -> {
                                 Button(onClick = { logoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد شعار / علامة مائية") }
                                 Text(logoUri?.lastPathSegment ?: "لم يتم اختيار شعار", color = Color.LightGray, fontSize = 11.sp)
-                                Text("استخدم PNG شفافاً للحفاظ على الحواف. إزالة الخلفية تلقائياً غير مفعّلة بعد لتجنب إتلاف تفاصيل الشعار.", fontSize = 10.sp, color = Color.LightGray)
+                                Text("حجم الشعار: ${(logoScale * 100).toInt()}%", fontSize = 11.sp)
+                                Slider(value = logoScale, onValueChange = { logoScale = it }, valueRange = 0.2f..3f)
+                                Text("الموضع الأفقي: ${logoOffsetX.toInt()}", fontSize = 11.sp)
+                                Slider(value = logoOffsetX, onValueChange = { logoOffsetX = it }, valueRange = -350f..350f)
+                                Text("الموضع الرأسي: ${logoOffsetY.toInt()}", fontSize = 11.sp)
+                                Slider(value = logoOffsetY, onValueChange = { logoOffsetY = it }, valueRange = -600f..600f)
+                                OutlinedButton(onClick = { logoScale = 1f; logoOffsetX = 0f; logoOffsetY = 0f }) { Text("إعادة ضبط الشعار") }
+                                Text("PNG الشفاف يحافظ على ألفا. موضع وحجم الشعار يعملان في المعاينة؛ ربطهما بالتصدير ما زال مطلوباً.", fontSize = 10.sp, color = Color.LightGray)
                             }
                             "انتقالات" -> Text("مكتبة الانتقالات والمؤثرات ستُربط بمحرك التركيب. لا يتم تطبيق انتقال وهمي على الفيديو حالياً.", color = Color.LightGray)
                             "صوت" -> Text("إضافة مسارات الصوت والتحكم بمستوياتها ضمن مرحلة محرّك التصدير.", color = Color.LightGray)
@@ -305,6 +335,36 @@ fun MusaStudioV2App() {
                     }
                 }
                 Text(status, color = Color.LightGray, fontSize = 10.sp, modifier = Modifier.padding(bottom = 6.dp))
+            }
+        }
+    }
+
+    if (fullscreenPreview && videoUri != null) {
+        Dialog(
+            onDismissRequest = { fullscreenPreview = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(color = Color.Black, modifier = Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize().graphicsLayer(
+                            scaleX = previewZoom, scaleY = previewZoom,
+                            translationX = previewOffsetX, translationY = previewOffsetY
+                        ),
+                        factory = { ctx -> PlayerView(ctx).apply {
+                            player = exoPlayer
+                            useController = true
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        } },
+                        update = { it.player = exoPlayer }
+                    )
+                    TextButton(onClick = { fullscreenPreview = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                        Text("إغلاق ✕", color = Color.White)
+                    }
+                }
             }
         }
     }
