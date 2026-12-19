@@ -95,6 +95,9 @@ fun MusaStudioV2App() {
     var sepia by remember { mutableStateOf(false) }
     var logoRemoveBackground by remember { mutableStateOf(false) }
     var logoBackgroundColor by remember { mutableStateOf("FFFFFF") }
+    var playbackSpeed by remember { mutableFloatStateOf(1f) }
+    var fadeInMs by remember { mutableFloatStateOf(0f) }
+    var fadeOutMs by remember { mutableFloatStateOf(0f) }
 
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
@@ -267,7 +270,7 @@ fun MusaStudioV2App() {
                 }
 
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("قص", "تحريك واقتصاص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "المؤثرات", "صوت").forEach { label ->
+                    listOf("قص", "تحريك واقتصاص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "المؤثرات", "انتقالات", "صوت").forEach { label ->
                         FilterChip(selected = tool == label, onClick = { tool = label }, label = { Text(label) })
                     }
                 }
@@ -345,6 +348,16 @@ fun MusaStudioV2App() {
                                     }
                                 }
                                 Text("تنعيم الحواف: تُزال الخلفية ذات اللون المحدد عبر مفتاح لوني؛ لا يزيل الخلفيات المعقدة تلقائياً.", fontSize = 10.sp, color = Color.LightGray)
+                            }
+                            "انتقالات" -> {
+                                Text("سرعة المقطع: ${"%.2f".format(playbackSpeed)}×", fontWeight = FontWeight.Bold)
+                                Slider(value = playbackSpeed, onValueChange = { playbackSpeed = it }, valueRange = 0.5f..2f)
+                                Text("تلاشي الدخول: ${(fadeInMs / 1000).toInt()} ثانية")
+                                Slider(value = fadeInMs, onValueChange = { fadeInMs = it }, valueRange = 0f..5000f)
+                                Text("تلاشي الخروج: ${(fadeOutMs / 1000).toInt()} ثانية")
+                                Slider(value = fadeOutMs, onValueChange = { fadeOutMs = it }, valueRange = 0f..5000f)
+                                OutlinedButton(onClick = { playbackSpeed = 1f; fadeInMs = 0f; fadeOutMs = 0f }) { Text("إعادة ضبط السرعة والانتقالات") }
+                                Text("تُطبّق السرعة وتلاشي الصورة والصوت عند التصدير. هذه انتقالات تلاشي للمقطع الحالي وليست انتقالات بين مقطعين منفصلين.", color = Color.LightGray, fontSize = 10.sp)
                             }
                             "المؤثرات" -> {
                                 Text("السطوع: ${(brightness * 100).toInt()}%", fontWeight = FontWeight.Bold)
@@ -475,7 +488,10 @@ fun MusaStudioV2App() {
                                 sharpen = sharpen,
                                 sepia = sepia,
                                 logoRemoveBackground = logoRemoveBackground,
-                                logoBackgroundColor = logoBackgroundColor
+                                logoBackgroundColor = logoBackgroundColor,
+                                playbackSpeed = playbackSpeed,
+                                fadeInMs = fadeInMs.toLong(),
+                                fadeOutMs = fadeOutMs.toLong()
                             ),
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
