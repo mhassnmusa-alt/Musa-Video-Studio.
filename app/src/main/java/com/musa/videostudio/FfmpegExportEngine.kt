@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.Build
 import android.provider.MediaStore
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFprobeKit
@@ -342,17 +343,30 @@ class FfmpegExportEngine(private val context: Context) {
         }
     }
 
-    private fun publishToMovies(source: File) {
-        runCatching {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, source.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+    private fun publishToMovies(source: File): Boolean = runCatching {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, source.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/MusaVideoStudio")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            context.contentResolver.openOutputStream(uri)?.use { out -> source.inputStream().use { it.copyTo(out) } }
         }
-    }
+        val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching false
+        val copied = context.contentResolver.openOutputStream(uri)?.use { out ->
+            source.inputStream().use { it.copyTo(out) }
+            true
+        } ?: false
+        if (!copied) {
+            context.contentResolver.delete(uri, null, null)
+            return@runCatching false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            context.contentResolver.update(uri, ready, null, null)
+        }
+        true
+    }.getOrDefault(false)
 
     fun cancel() { FFmpegKit.cancel(); running.set(false) }
     private fun extensionFor(uri: Uri, fallback: String): String {
