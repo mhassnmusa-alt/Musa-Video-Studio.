@@ -405,6 +405,10 @@ fun MusaStudioV2App() {
                                     }
                                 }
                                 OutlinedButton(onClick = { splitPoints = emptyList() }) { Text("مسح كل علامات التقسيم") }
+                                if (exportBusy) {
+                                    Text("تقدم التصدير: ${(exportProgress * 100).toInt()}%")
+                                    LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth())
+                                }
                                 Button(
                                     onClick = {
                                         val source = videoUri
