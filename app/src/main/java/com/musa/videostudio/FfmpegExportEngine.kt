@@ -24,7 +24,7 @@ class FfmpegExportEngine(private val context: Context) {
         val subtitleUri: Uri? = null, val subtitleText: String = "",
         val subtitleSize: Int = 22, val subtitleColor: String = "أبيض",
         val fontUri: Uri? = null, val logoUri: Uri? = null,
-        val logoScale: Float = 1f, val logoOffsetX: Float = 0f, val logoOffsetY: Float = 0f,
+        val logoScale: Float = 1f, val logoOffsetX: Float = 0f, val logoOffsetY: Float = 0f, val logoOpacity: Float = 1f,
         val audioVolume: Float = 1f,
         val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f,
         val blur: Float = 0f, val sharpen: Float = 0f, val sepia: Boolean = false,
@@ -186,7 +186,7 @@ class FfmpegExportEngine(private val context: Context) {
                         val graph = StringBuilder()
                         if (logoFile != null) {
                             val logoScale = options.logoScale.coerceIn(0.1f, 5f)
-                            val keyFilter = if (options.logoRemoveBackground) "format=rgba,colorkey=0x" + options.logoBackgroundColor.filter { it.isLetterOrDigit() }.take(6) + ":" + options.logoSimilarity.coerceIn(0f,1f) + ":" + options.logoBlend.coerceIn(0f,1f) + "," else ""
+                            val keyFilter = "format=rgba," + (if (options.logoRemoveBackground) "colorkey=0x" + options.logoBackgroundColor.filter { it.isLetterOrDigit() }.take(6) + ":" + options.logoSimilarity.coerceIn(0f,1f) + ":" + options.logoBlend.coerceIn(0f,1f) + "," else "") + "colorchannelmixer=aa=" + options.logoOpacity.coerceIn(0f,1f) + ","
                             graph.append("[0:v]").append(filters.joinToString(",")).append("[base];[1:v]").append(keyFilter)
                                 .append("scale=w=").append(width * 0.14 * logoScale).append(":h=-1[logo];[base][logo]")
                                 .append("overlay=x='W-w-24+").append(options.logoOffsetX.toInt()).append("':y='H-h-24+").append(options.logoOffsetY.toInt()).append("':format=auto[vout]")
