@@ -84,6 +84,13 @@ class FfmpegExportEngine(private val context: Context) {
                 if (!ReturnCode.isSuccess(probe.returnCode) || duration == null || duration <= 0.0) throw IllegalStateException("تعذرت قراءة مدة الفيديو.")
                 val audioProbe = FFprobeKit.execute("-v error -select_streams a -show_entries stream=index -of csv=p=0 ${quote(input.path)}")
                 val hasOriginalAudio = ReturnCode.isSuccess(audioProbe.returnCode) && audioProbe.output.orEmpty().isNotBlank()
+                val dimensionsProbe = FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 ${quote(input.path)}")
+                val dimensions = dimensionsProbe.output.orEmpty().trim().split("x")
+                val sourceRatio = if (dimensions.size == 2) {
+                    val sourceWidth = dimensions[0].toDoubleOrNull() ?: 16.0
+                    val sourceHeight = dimensions[1].toDoubleOrNull() ?: 9.0
+                    if (sourceHeight > 0) sourceWidth / sourceHeight else 16.0 / 9.0
+                } else 16.0 / 9.0
                 val height = profile.height ?: customHeight
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
@@ -104,7 +111,7 @@ class FfmpegExportEngine(private val context: Context) {
                         "1:1" -> 1.0
                         "4:3" -> 4.0 / 3.0
                         "21:9" -> 21.0 / 9.0
-                        else -> 16.0 / 9.0
+                        else -> sourceRatio
                     }
                     val width = ((height * ratio).toInt() / 2 * 2)
                     val outHeight = height / 2 * 2
