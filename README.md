@@ -1,26 +1,21 @@
-# Musa Video Studio
+# video M
 
 **Developer:** موسى حسن موسى سليمان
 
-An Android video-editing project built with Kotlin, Jetpack Compose and Media3. The current branch contains a new Arabic RTL editor workspace, media preview, a horizontal timeline/scrubber, subtitle text import and preview, font/logo file selection, crop/aspect controls, split markers, project list, and the seven requested AV1 export profiles.
+Android video editor built with Kotlin, Jetpack Compose, Media3 and the FFmpegKit runtime already referenced by the project.
+
+## Current phase — video-m-editor-phase1
+- Arabic dark editor workspace and project list.
+- Video import and Media3 playback preview.
+- Full-screen playback preview.
+- Preview-only video zoom/crop and X/Y repositioning controls.
+- Subtitle file import and basic SRT/VTT-style cue preview.
+- Logo import with preview size and X/Y position controls.
+- Timeline seek, trim markers, aspect-ratio selection and split markers.
+- AV1 export profiles remain guarded by a runtime check for the actual `libsvtav1` encoder.
+
+## Important limitations — not yet a complete CapCut replacement
+The current editing adjustments for crop/reposition and logo placement are preview-only; they are not yet included in the export render graph. Font selection is not yet connected to subtitle rendering. Subtitle burn-in, audio tracks/mixing, transitions, effects, background removal, multi-layer timeline editing, persistent full project state, and verified 2-/3-way segmented export still require implementation and device testing. The repository must not be described as complete until those features are implemented and tested.
 
 ## Build
-Open in Android Studio with JDK 17 and run the `:app` configuration. GitHub Actions builds a debug APK on pushes to `main`.
-
-## Honest implementation status
-This is an incremental editor build, not yet a finished CapCut-equivalent application. Media3 provides playback/preview. The current build does **not** yet bundle an FFmpeg executable with `libsvtav1`; export therefore performs a prerequisite check and does not create a fake/partial output or silently substitute another codec.
-
-The next engine milestone is to build and bundle FFmpeg + SVT-AV1 for Android ABIs, then implement validated render graphs for trims, aspect ratios, subtitle burn-in, fonts, alpha-preserving logo overlays, transitions, and two-/three-way segmented encoding with concat and audio/timestamp verification.
-
-## Requested AV1 profiles
-- Donghua 1080p: `scale=-2:1080:flags=lanczos`, `libsvtav1`, preset 6, CRF 36, AAC 48k.
-- Donghua 720p: `scale=-2:720:flags=lanczos`, preset 6, CRF 38, AAC 48k.
-- Anime 1080p: `scale=-2:1080:flags=lanczos`, preset 6, CRF 38, AAC 48k.
-- Anime 720p: `scale=-2:720:flags=lanczos`, preset 6, CRF 40, AAC 48k.
-- Custom: user-selected output height and CRF.
-- Parallel 2-way and 3-way: requested UI profiles; segmented encode/concat engine remains a required next milestone.
-
-## App identity
-Name: Musa Video Studio  
-Developer: موسى حسن موسى سليمان  
-Visual direction: white full moon in a deep blue night sky.
+Use Android Studio with JDK 17 and build `:app:assembleDebug`. GitHub Actions builds this branch as well as `main`.
