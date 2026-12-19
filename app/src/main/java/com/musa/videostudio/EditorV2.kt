@@ -438,6 +438,7 @@ fun MusaStudioV2App() {
                                 if (exportBusy) {
                                     Text("تقدم التصدير: ${(exportProgress * 100).toInt()}%")
                                     LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth())
+                                    TextButton(onClick = { ffmpegEngine.cancel(); status = "تم طلب إيقاف تصدير المقاطع." }) { Text("إيقاف التصدير") }
                                 }
                                 Button(
                                     onClick = {
