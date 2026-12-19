@@ -86,6 +86,7 @@ fun MusaStudioV2App() {
     var logoScale by remember { mutableFloatStateOf(1f) }
     var logoOffsetX by remember { mutableFloatStateOf(0f) }
     var logoOffsetY by remember { mutableFloatStateOf(0f) }
+    var audioVolume by remember { mutableFloatStateOf(1f) }
 
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
@@ -275,7 +276,7 @@ fun MusaStudioV2App() {
                                 Text("الإزاحة الرأسية: ${previewOffsetY.toInt()} px", fontSize = 11.sp)
                                 Slider(value = previewOffsetY, onValueChange = { previewOffsetY = it }, valueRange = -700f..700f)
                                 OutlinedButton(onClick = { previewZoom = 1f; previewOffsetX = 0f; previewOffsetY = 0f }) { Text("إعادة ضبط التحريك والاقتصاص") }
-                                Text("هذه التعديلات مطبقة على المعاينة حالياً؛ لم تُربط بعد بمسار الرندر النهائي.", color = Color(0xFFFFCC80), fontSize = 10.sp)
+                                Text("سيُطبّق التكبير والإزاحة عند تصدير الفيديو.", color = Color(0xFF9AAEFF), fontSize = 10.sp)
                             }
                             "قص" -> {
                                 Text("قص بداية ونهاية الفيديو", fontWeight = FontWeight.Bold)
@@ -314,7 +315,7 @@ fun MusaStudioV2App() {
                             "الخطوط" -> {
                                 Button(onClick = { fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد ملف خط TTF / OTF") }
                                 Text(fontUri?.lastPathSegment ?: "لم يتم اختيار خط", color = Color.LightGray, fontSize = 11.sp)
-                                Text("تم تجهيز اختيار ملف الخط؛ ربط الخط بمحرك رسم الترجمة يحتاج مكتبة الخطوط في مرحلة المحرك.", fontSize = 10.sp, color = Color.LightGray)
+                                Text("يُستخدم ملف الخط المستورد في مرحلة حرق الترجمة بعد ربط مجلد الخطوط بمحرك FFmpeg.", fontSize = 10.sp, color = Color.LightGray)
                             }
                             "الشعار" -> {
                                 Button(onClick = { logoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد شعار / علامة مائية") }
@@ -326,10 +327,19 @@ fun MusaStudioV2App() {
                                 Text("الموضع الرأسي: ${logoOffsetY.toInt()}", fontSize = 11.sp)
                                 Slider(value = logoOffsetY, onValueChange = { logoOffsetY = it }, valueRange = -600f..600f)
                                 OutlinedButton(onClick = { logoScale = 1f; logoOffsetX = 0f; logoOffsetY = 0f }) { Text("إعادة ضبط الشعار") }
-                                Text("PNG الشفاف يحافظ على ألفا. موضع وحجم الشعار يعملان في المعاينة؛ ربطهما بالتصدير ما زال مطلوباً.", fontSize = 10.sp, color = Color.LightGray)
+                                Text("PNG الشفاف يحافظ على الحواف الشفافة، وسيُدمج الشعار في الفيديو عند التصدير.", fontSize = 10.sp, color = Color.LightGray)
                             }
                             "انتقالات" -> Text("مكتبة الانتقالات والمؤثرات ستُربط بمحرك التركيب. لا يتم تطبيق انتقال وهمي على الفيديو حالياً.", color = Color.LightGray)
-                            "صوت" -> Text("إضافة مسارات الصوت والتحكم بمستوياتها ضمن مرحلة محرّك التصدير.", color = Color.LightGray)
+                            "صوت" -> {
+                                Text("مستوى صوت الفيديو الأصلي: ${(audioVolume * 100).toInt()}%", fontWeight = FontWeight.Bold)
+                                Slider(value = audioVolume, onValueChange = { audioVolume = it }, valueRange = 0f..2f)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { audioVolume = 0f }) { Text("كتم الصوت") }
+                                    OutlinedButton(onClick = { audioVolume = 1f }) { Text("الوضع الأصلي") }
+                                    OutlinedButton(onClick = { audioVolume = 1.5f }) { Text("رفع 150%") }
+                                }
+                                Text("يُطبّق مستوى الصوت عند التصدير. إضافة مسار موسيقى خارجي ومزجه ما زالت مرحلة منفصلة.", color = Color.LightGray, fontSize = 10.sp)
+                            }
                         }
                     }
                 }
@@ -407,6 +417,24 @@ fun MusaStudioV2App() {
                         exportProgress = 0f
                         ffmpegEngine.exportAv1(
                             videoUri!!, profile, height, crf,
+                            options = FfmpegExportEngine.RenderOptions(
+                                trimStartMs = trimStart,
+                                trimEndMs = trimEnd,
+                                aspect = aspect,
+                                zoom = previewZoom,
+                                offsetX = previewOffsetX,
+                                offsetY = previewOffsetY,
+                                subtitleUri = subtitleUri,
+                                subtitleText = subtitleText,
+                                subtitleSize = subtitleSize.toInt(),
+                                subtitleColor = subtitleColor,
+                                fontUri = fontUri,
+                                logoUri = logoUri,
+                                logoScale = logoScale,
+                                logoOffsetX = logoOffsetX,
+                                logoOffsetY = logoOffsetY,
+                                audioVolume = audioVolume
+                            ),
                             progress = { value -> exportScope.launch { exportProgress = value } },
                             complete = { result -> exportScope.launch {
                                 exportBusy = false
