@@ -59,7 +59,7 @@ class FfmpegExportEngine(private val context: Context) {
         Thread {
             val input = File(context.cacheDir, "musa_input_${System.nanoTime()}.mp4")
             val outputDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
-            val output = File(outputDir, "MusaStudio_${System.currentTimeMillis()}.mp4")
+            val output = File(outputDir, "video_M_${System.currentTimeMillis()}.mp4")
             try {
                 context.contentResolver.openInputStream(source)?.use { src -> input.outputStream().use { dst -> src.copyTo(dst) } }
                     ?: throw IllegalStateException("تعذر فتح الفيديو.")
