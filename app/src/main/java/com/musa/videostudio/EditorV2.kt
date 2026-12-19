@@ -3,6 +3,7 @@ package com.musa.videostudio
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.ViewGroup
+import android.view.TextureView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -398,13 +399,8 @@ fun MusaStudioV2App() {
                             AndroidView(
                                 modifier = Modifier.align(Alignment.Center).fillMaxWidth(overlayScale).aspectRatio(16f / 9f)
                                     .offset(x = overlayOffsetX.dp, y = overlayOffsetY.dp).graphicsLayer(alpha = overlayOpacity),
-                                factory = { ctx -> PlayerView(ctx).apply {
-                                    player = overlayPlayer
-                                    useController = false
-                                    setUseTextureView(true)
-                                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                } },
-                                update = { it.player = overlayPlayer }
+                                factory = { ctx -> TextureView(ctx).apply { overlayPlayer.setVideoTextureView(this) } },
+                                update = { overlayPlayer.setVideoTextureView(it) }
                             )
                         }
                         IconButton(onClick = { fullscreenPreview = true }, modifier = Modifier.align(Alignment.TopEnd)) { Text("⛶", color = Color.White, fontSize = 25.sp) }
@@ -671,13 +667,8 @@ fun MusaStudioV2App() {
                         AndroidView(
                             modifier = Modifier.align(Alignment.Center).fillMaxWidth(overlayScale).aspectRatio(16f / 9f)
                                 .offset(x = overlayOffsetX.dp, y = overlayOffsetY.dp).graphicsLayer(alpha = overlayOpacity),
-                            factory = { ctx -> PlayerView(ctx).apply {
-                                player = overlayPlayer
-                                useController = false
-                                setUseTextureView(true)
-                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                            } },
-                            update = { it.player = overlayPlayer }
+                            factory = { ctx -> TextureView(ctx).apply { overlayPlayer.setVideoTextureView(this) } },
+                            update = { overlayPlayer.setVideoTextureView(it) }
                         )
                     }
                     Column(
