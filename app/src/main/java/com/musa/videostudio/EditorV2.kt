@@ -33,6 +33,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 private data class StudioCue(val startMs: Long, val endMs: Long, val text: String)
 private data class StudioPreset(val title: String, val height: Int?, val crf: Int?, val parallel: Int = 1)
@@ -102,6 +103,74 @@ fun MusaStudioV2App() {
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
 
+    fun restoreProject(name: String) {
+        val raw = prefs.getString("project_data_" + name, null) ?: return
+        runCatching {
+            val data = JSONObject(raw)
+            videoUri = data.optString("videoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            videoUri?.let { uri ->
+                exoPlayer.setMediaItem(MediaItem.fromUri(uri))
+                exoPlayer.prepare()
+                exoPlayer.pause()
+            }
+            subtitleUri = data.optString("subtitleUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            fontUri = data.optString("fontUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            logoUri = data.optString("logoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            subtitleText = data.optString("subtitleText", "")
+            trimStart = data.optLong("trimStart", 0L)
+            trimEnd = data.optLong("trimEnd", 0L)
+            aspect = data.optString("aspect", "أصلي")
+            previewZoom = data.optDouble("previewZoom", 1.0).toFloat()
+            previewOffsetX = data.optDouble("previewOffsetX", 0.0).toFloat()
+            previewOffsetY = data.optDouble("previewOffsetY", 0.0).toFloat()
+            logoScale = data.optDouble("logoScale", 1.0).toFloat()
+            logoOffsetX = data.optDouble("logoOffsetX", 0.0).toFloat()
+            logoOffsetY = data.optDouble("logoOffsetY", 0.0).toFloat()
+            audioVolume = data.optDouble("audioVolume", 1.0).toFloat()
+            brightness = data.optDouble("brightness", 0.0).toFloat()
+            contrast = data.optDouble("contrast", 1.0).toFloat()
+            saturation = data.optDouble("saturation", 1.0).toFloat()
+            blur = data.optDouble("blur", 0.0).toFloat()
+            sharpen = data.optDouble("sharpen", 0.0).toFloat()
+            sepia = data.optBoolean("sepia", false)
+            playbackSpeed = data.optDouble("playbackSpeed", 1.0).toFloat()
+            fadeInMs = data.optDouble("fadeInMs", 0.0).toFloat()
+            fadeOutMs = data.optDouble("fadeOutMs", 0.0).toFloat()
+            logoRemoveBackground = data.optBoolean("logoRemoveBackground", false)
+            logoBackgroundColor = data.optString("logoBackgroundColor", "FFFFFF")
+            splitPoints = data.optString("splitPoints", "").split(",").mapNotNull { it.toLongOrNull() }
+            status = "تم استعادة إعدادات المشروع."
+        }.onFailure { status = "تعذر استعادة بعض إعدادات المشروع: " + it.message }
+    }
+
+    LaunchedEffect(
+        projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, subtitleText,
+        trimStart, trimEnd, aspect, previewZoom, previewOffsetX, previewOffsetY,
+        logoScale, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
+        saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
+        logoRemoveBackground, logoBackgroundColor, splitPoints
+    ) {
+        if (inEditor) {
+            val data = JSONObject()
+                .put("videoUri", videoUri?.toString())
+                .put("subtitleUri", subtitleUri?.toString())
+                .put("fontUri", fontUri?.toString())
+                .put("logoUri", logoUri?.toString())
+                .put("subtitleText", subtitleText)
+                .put("trimStart", trimStart).put("trimEnd", trimEnd)
+                .put("aspect", aspect)
+                .put("previewZoom", previewZoom).put("previewOffsetX", previewOffsetX).put("previewOffsetY", previewOffsetY)
+                .put("logoScale", logoScale).put("logoOffsetX", logoOffsetX).put("logoOffsetY", logoOffsetY)
+                .put("audioVolume", audioVolume)
+                .put("brightness", brightness).put("contrast", contrast).put("saturation", saturation)
+                .put("blur", blur).put("sharpen", sharpen).put("sepia", sepia)
+                .put("playbackSpeed", playbackSpeed).put("fadeInMs", fadeInMs).put("fadeOutMs", fadeOutMs)
+                .put("logoRemoveBackground", logoRemoveBackground).put("logoBackgroundColor", logoBackgroundColor)
+                .put("splitPoints", splitPoints.joinToString(","))
+            prefs.edit().putString("project_data_" + projectName, data.toString()).apply()
+        }
+    }
+
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -122,7 +191,7 @@ fun MusaStudioV2App() {
         }
     }
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { fontUri = uri; status = "تم اختيار ملف الخط. تفعيل ملف الخط داخل محرك الرسم ما زال يحتاج ربط محرك الخطوط." }
+        if (uri != null) { fontUri = uri; status = "تم اختيار الخط؛ سيُمرّر إلى محرك حرق الترجمة." }
     }
     val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { logoUri = uri; status = "تم اختيار الشعار. ملفات PNG الشفافة تحتفظ بقنوات ألفا." }
@@ -173,8 +242,11 @@ fun MusaStudioV2App() {
                             OutlinedTextField(projectName, { projectName = it }, label = { Text("اسم المشروع") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             Button(onClick = {
                                 if (projectName.isNotBlank()) {
-                                    projectNames = (projectNames + projectName).distinct()
-                                    prefs.edit().putStringSet("projects", projectNames.toSet()).apply()
+                                    if (projectName in projectNames) restoreProject(projectName)
+                                    else {
+                                        projectNames = (projectNames + projectName).distinct()
+                                        prefs.edit().putStringSet("projects", projectNames.toSet()).apply()
+                                    }
                                     inEditor = true
                                 }
                             }, modifier = Modifier.fillMaxWidth()) { Text("إنشاء / فتح المشروع") }
@@ -183,7 +255,7 @@ fun MusaStudioV2App() {
                 }
                 item { Text("قائمة المشاريع", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                 items(projectNames) { name ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E)), onClick = { projectName = name; inEditor = true }) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E)), onClick = { projectName = name; restoreProject(name); inEditor = true }) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(name)
                             Text("فتح ←", color = Color(0xFF9AAEFF))
