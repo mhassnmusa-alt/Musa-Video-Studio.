@@ -58,16 +58,19 @@ class FfmpegExportEngine(private val context: Context) {
         if (!ReturnCode.isSuccess(session.returnCode)) {
             throw IllegalStateException("تعذر قراءة قائمة مشفرات FFmpeg: " + session.failStackTrace.orEmpty())
         }
-        return when {
-            output.contains("libsvtav1", ignoreCase = true) -> "libsvtav1"
-            output.contains("libaom-av1", ignoreCase = true) -> "libaom-av1"
-            else -> throw IllegalStateException("لم أجد مشفّر AV1 في المكتبة المضمّنة. لم أغيّر الترميز إلى H.264.")
+        if (!output.contains("libsvtav1", ignoreCase = true)) {
+            throw IllegalStateException("مشفّر SVT-AV1 (libsvtav1) غير موجود في مكتبة التطبيق. أوقف التصدير بدلاً من استخدام مشفّر مختلف.")
         }
+        val probe = FFmpegKit.execute("-hide_banner -h encoder=libsvtav1")
+        if (!ReturnCode.isSuccess(probe.returnCode) || !probe.output.orEmpty().contains("preset", true)) {
+            throw IllegalStateException("مشفّر SVT-AV1 موجود لكن تعذر تهيئة خياراته.")
+        }
+        return "libsvtav1"
     }
 
-    private fun av1CodecArgs(encoder: String, crf: Int): String = when (encoder) {
-        "libsvtav1" -> "-c:v libsvtav1 -preset 10 -crf $crf -pix_fmt yuv420p -threads 2"
-        else -> "-c:v libaom-av1 -cpu-used 8 -row-mt 0 -threads 1 -lag-in-frames 0 -auto-alt-ref 0 -crf $crf -b:v 0 -pix_fmt yuv420p"
+    private fun av1CodecArgs(encoder: String, crf: Int): String {
+        if (encoder != "libsvtav1") throw IllegalArgumentException("المطلوب SVT-AV1 فقط.")
+        return "-c:v libsvtav1 -preset 6 -crf $crf -pix_fmt yuv420p"
     }
 
     fun inspectEncoders(callback: (Boolean, String) -> Unit) {
@@ -386,10 +389,10 @@ class FfmpegExportEngine(private val context: Context) {
                                 val ok = commandSucceeded && encodedCodec == "av1"
                                 val published = if (ok) publishToMovies(output) else false
                                 val message = when {
-                                    !commandSucceeded -> "فشل ترميز AV1: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))
+                                    !commandSucceeded -> "فشل ترميز SVT-AV1: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))
                                     !ok -> "رفضت اعتماد الملف لأن فحصه لم يؤكد أن ترميز الفيديو AV1. نتيجة الفحص: " + encodedCodec
-                                    published -> "اكتمل ضغط AV1 الحقيقي (libaom-av1) وتم التحقق منه وحُفظ في Movies/MusaVideoStudio."
-                                    else -> "اكتمل ضغط AV1 الحقيقي وتم التحقق منه داخل مساحة التطبيق، لكن تعذر نسخه إلى مجلد Movies."
+                                    published -> "اكتمل ضغط SVT-AV1 وتم فحص ترميز الملف وحُفظ في Movies/MusaVideoStudio."
+                                    else -> "اكتمل ضغط SVT-AV1 وتم فحصه داخل مساحة التطبيق، لكن تعذر نسخه إلى مجلد Movies."
                                 }
                                 if (!ok) output.delete()
                                 complete(Result(ok, if (ok) output else null, message))
@@ -475,69 +478,112 @@ class FfmpegExportEngine(private val context: Context) {
         }.start()
     }
 
-    private fun runParallel(input: File, output: File, height: Int, crf: Int, duration: Double, parts: Int, videoEncoder: String,
-                            progress: (Float) -> Unit, complete: (Result) -> Unit) {
-        if (parts !in 2..3) throw IllegalArgumentException("عدد الأجزاء المدعوم 2 أو 3.")
-        val partFiles = (0 until parts).map { File(output.parentFile, output.nameWithoutExtension + "_part$it.mp4") }
-        val segmentDuration = duration / parts
-        fun fail(message: String) {
+    private fun runParallel(
+        input: File, output: File, height: Int, crf: Int, duration: Double, parts: Int, videoEncoder: String,
+        progress: (Float) -> Unit, complete: (Result) -> Unit
+    ) {
+        require(parts in 2..3) { "عدد الأجزاء المدعوم 2 أو 3." }
+        val partFiles = (0 until parts).map { File(output.parentFile, output.nameWithoutExtension + "_part" + (it + 1) + ".mp4") }
+        val partProgress = FloatArray(parts)
+        val finished = AtomicInteger(0)
+        val failed = AtomicBoolean(false)
+        val lock = Any()
+        var failureMessage = ""
+
+        fun cleanup() {
             partFiles.forEach { it.delete() }
+            File(output.parentFile, output.nameWithoutExtension + "_concat.txt").delete()
             input.delete()
             output.delete()
-            running.set(false)
-            complete(Result(false, null, message))
         }
-        fun encode(index: Int) {
-            if (index >= parts) {
-                progress(0.96f)
-                val list = File(output.parentFile, output.nameWithoutExtension + "_concat.txt")
-                list.writeText(partFiles.joinToString("\n") { "file '" + it.absolutePath.replace("'", "'\\''") + "'" })
-                FFmpegKit.executeAsync(
-                    "-y -f concat -safe 0 -i ${quote(list.path)} -c copy -movflags +faststart ${quote(output.path)}",
-                    { merged ->
-                        val mergedOk = ReturnCode.isSuccess(merged.returnCode) && output.exists() && output.length() > 0L
-                        val codec = if (mergedOk) FFprobeKit.execute(
-                            "-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}"
-                        ).output.orEmpty().trim() else ""
-                        val ok = mergedOk && codec.equals("av1", true)
-                        val published = if (ok) publishToMovies(output) else false
-                        partFiles.forEach { it.delete() }
-                        list.delete()
-                        input.delete()
-                        running.set(false)
-                        if (!ok) output.delete()
-                        val message = when {
-                            !mergedOk -> "فشل دمج المقاطع: ${merged.failStackTrace ?: merged.output.orEmpty().takeLast(1200)}"
-                            !ok -> "فشل التحقق من ترميز AV1 للملف المدمج: " + codec
-                            published -> "اكتمل ضغط AV1 على أجزاء متتابعة وتم التحقق من الملف النهائي وحفظه في Movies/MusaVideoStudio."
-                            else -> "اكتمل ضغط AV1 على أجزاء متتابعة وتم التحقق منه داخل مساحة التطبيق."
-                        }
-                        complete(Result(ok, if (ok) output else null, message))
-                    }, { }, { })
-                return
-            }
-            val start = segmentDuration * index
-            val length = if (index == parts - 1) duration - start else segmentDuration
-            val codecArgs = av1CodecArgs(videoEncoder, crf)
-            val command = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos $codecArgs -c:a aac -b:a 48k -avoid_negative_ts make_zero ${quote(partFiles[index].path)}"
-            FFmpegKit.executeAsync(command, { session ->
+
+        fun verifyAndFinish(index: Int, session: com.arthenica.ffmpegkit.FFmpegSession) {
+            Thread {
                 val commandOk = ReturnCode.isSuccess(session.returnCode) && partFiles[index].exists() && partFiles[index].length() > 0L
-                val codec = if (commandOk) FFprobeKit.execute(
-                    "-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(partFiles[index].path)}"
-                ).output.orEmpty().trim() else ""
-                if (!commandOk || !codec.equals("av1", true)) {
-                    val reason = if (!commandOk) session.failStackTrace ?: session.output.orEmpty().takeLast(1200) else "codec=" + codec
-                    fail("فشل ضغط الجزء ${index + 1} والتحقق منه: " + reason)
-                } else {
-                    progress(((index + 1).toFloat() / parts) * 0.9f)
-                    encode(index + 1)
+                val codec = if (commandOk) {
+                    FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(partFiles[index].path)}")
+                        .output.orEmpty().trim()
+                } else ""
+                val valid = commandOk && codec.equals("av1", ignoreCase = true)
+                var shouldMerge = false
+                var shouldFail = false
+                synchronized(lock) {
+                    if (!valid && !failed.get()) {
+                        failed.set(true)
+                        failureMessage = if (!commandOk) {
+                            session.failStackTrace ?: session.output.orEmpty().takeLast(1600)
+                        } else "المقطع ${index + 1} لم ينتج AV1 (codec=$codec)."
+                    }
+                    if (valid) partProgress[index] = 1f
+                    val count = finished.incrementAndGet()
+                    progress(partProgress.average().toFloat() * 0.90f)
+                    if (count == parts) {
+                        shouldFail = failed.get()
+                        shouldMerge = !shouldFail
+                    }
                 }
+                if (shouldFail) {
+                    cleanup()
+                    running.set(false)
+                    complete(Result(false, null, "فشل الضغط المتوازي: $failureMessage"))
+                } else if (shouldMerge) {
+                    val list = File(output.parentFile, output.nameWithoutExtension + "_concat.txt")
+                    list.writeText(partFiles.joinToString("\n") { "file '" + it.absolutePath.replace("'", "'\\''") + "'" })
+                    FFmpegKit.executeAsync(
+                        "-y -f concat -safe 0 -i ${quote(list.path)} -map 0:v:0 -map 0:a? -c copy -movflags +faststart ${quote(output.path)}",
+                        { merged ->
+                            Thread {
+                                try {
+                                    val mergedOk = ReturnCode.isSuccess(merged.returnCode) && output.exists() && output.length() > 0L
+                                    val probe = if (mergedOk) FFprobeKit.execute(
+                                        "-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}"
+                                    ) else null
+                                    val codec = probe?.output.orEmpty().trim()
+                                    val ok = mergedOk && ReturnCode.isSuccess(probe?.returnCode) && codec.equals("av1", true)
+                                    val published = if (ok) publishToMovies(output) else false
+                                    partFiles.forEach { it.delete() }
+                                    list.delete()
+                                    input.delete()
+                                    if (!ok) output.delete()
+                                    running.set(false)
+                                    progress(if (ok) 1f else 0.90f)
+                                    val message = when {
+                                        !mergedOk -> "فشل دمج المقاطع: ${merged.failStackTrace ?: merged.output.orEmpty().takeLast(1200)}"
+                                        !ok -> "فشل فحص ملف AV1 بعد الدمج: $codec"
+                                        published -> "اكتمل الضغط المتوازي SVT-AV1، وتم دمج الجزأين وفحص الفيديو النهائي وحفظه في Movies/MusaVideoStudio."
+                                        else -> "اكتمل الضغط المتوازي SVT-AV1 وتم فحص الفيديو النهائي، لكن تعذر نسخه إلى Movies."
+                                    }
+                                    complete(Result(ok, if (ok) output else null, message))
+                                } catch (error: Exception) {
+                                    cleanup()
+                                    running.set(false)
+                                    complete(Result(false, null, "تعذر فحص أو حفظ الملف المدمج: " + (error.message ?: "خطأ غير معروف")))
+                                }
+                            }.start()
+                        }, { }, { })
+                }
+            }.start()
+        }
+
+        val segmentDuration = duration / parts
+        for (index in 0 until parts) {
+            val startSeconds = segmentDuration * index
+            val lengthSeconds = if (index == parts - 1) duration - startSeconds else segmentDuration
+            val command = "-y -ss " + "%.3f".format(java.util.Locale.US, startSeconds) +
+                " -i ${quote(input.path)} -t " + "%.3f".format(java.util.Locale.US, lengthSeconds) +
+                " -map 0:v:0 -map 0:a? -vf ${quote("scale=-2:$height:flags=lanczos")} " +
+                av1CodecArgs(videoEncoder, crf) + " -c:a aac -b:a 48k -avoid_negative_ts make_zero " +
+                "-movflags +faststart ${quote(partFiles[index].path)}"
+            FFmpegKit.executeAsync(command, { session ->
+                verifyAndFinish(index, session)
             }, { }, { stats: Statistics ->
-                val segmentProgress = (stats.time.toFloat() / (segmentDuration.toFloat() * 1000f)).coerceIn(0f, 0.99f)
-                progress(((index + segmentProgress) / parts.toFloat()) * 0.9f)
+                val value = (stats.time.toFloat() / (segmentDuration * 1000.0).toFloat().coerceAtLeast(1f)).coerceIn(0f, 0.99f)
+                synchronized(lock) {
+                    partProgress[index] = value
+                    progress(partProgress.average().toFloat() * 0.90f)
+                }
             })
         }
-        encode(0)
     }
 
     private fun makeKeyedLogoPng(source: File, hex: String, similarity: Float, blend: Float): File {
