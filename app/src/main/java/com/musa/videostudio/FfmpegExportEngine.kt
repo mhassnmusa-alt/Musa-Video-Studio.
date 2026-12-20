@@ -24,6 +24,7 @@ class FfmpegExportEngine(private val context: Context) {
         val subtitleUri: Uri? = null, val subtitleText: String = "",
         val subtitleSize: Int = 22, val subtitleColor: String = "أبيض",
         val subtitleAlignment: Int = 2, val subtitleMarginV: Int = 36,
+        val subtitleOffsetX: Float = 0f, val subtitleOffsetY: Float = 0f, val subtitlePreviewWidthDp: Float = 360f,
         val subtitleBackground: Boolean = false, val subtitleBackgroundOpacity: Float = 0.65f,
         val subtitleOutline: Float = 2f, val subtitleBold: Boolean = false, val subtitleItalic: Boolean = false,
         val fontUri: Uri? = null, val logoUri: Uri? = null,
@@ -187,6 +188,17 @@ class FfmpegExportEngine(private val context: Context) {
                         val borderStyle = if (options.subtitleBackground) 3 else 1
                         val fontOption = fontDir?.let { ":fontsdir='" + filterPath(it.absolutePath) + "'" }.orEmpty()
                         val fontName = if (fontDir != null) "custom_font" else "Arial"
+                        val alignment = options.subtitleAlignment.coerceIn(1,9)
+                        val outputPixelsPerDp = width.toFloat() / options.subtitlePreviewWidthDp.coerceAtLeast(1f)
+                        val horizontalShift = (options.subtitleOffsetX * outputPixelsPerDp).toInt()
+                        val verticalShift = (options.subtitleOffsetY * outputPixelsPerDp).toInt()
+                        val marginLeft = when (alignment % 3) { 1 -> (24 + horizontalShift).coerceAtLeast(0); 2 -> (24 + horizontalShift).coerceAtLeast(0); else -> 24 }
+                        val marginRight = when (alignment % 3) { 0 -> (24 - horizontalShift).coerceAtLeast(0); 2 -> (24 - horizontalShift).coerceAtLeast(0); else -> 24 }
+                        val marginVertical = when (alignment) {
+                            in 7..9 -> (options.subtitleMarginV + verticalShift).coerceAtLeast(0)
+                            in 4..6 -> (options.subtitleMarginV + verticalShift).coerceAtLeast(0)
+                            else -> (options.subtitleMarginV - verticalShift).coerceAtLeast(0)
+                        }
                         val style = "FontName=" + fontName +
                             ",FontSize=" + options.subtitleSize.coerceIn(12,96) +
                             ",PrimaryColour=" + color +
@@ -195,8 +207,9 @@ class FfmpegExportEngine(private val context: Context) {
                             ",BackColour=" + (if (options.subtitleBackground) backColor else "&HFF000000") +
                             ",Bold=" + (if (options.subtitleBold) 1 else 0) +
                             ",Italic=" + (if (options.subtitleItalic) 1 else 0) +
-                            ",Alignment=" + options.subtitleAlignment.coerceIn(1,9) +
-                            ",MarginV=" + options.subtitleMarginV.coerceIn(0,1000)
+                            ",Alignment=" + alignment +
+                            ",MarginL=" + marginLeft + ",MarginR=" + marginRight +
+                            ",MarginV=" + marginVertical
                         filters.add("subtitles='" + filterPath(subtitleFile!!.absolutePath) + "'" + fontOption + ":force_style='" + style + "'")
                     }
                     val args = StringBuilder("-y ")
