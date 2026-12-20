@@ -308,8 +308,20 @@ class FfmpegExportEngine(private val context: Context) {
                         }
                         if (musicFile != null) {
                             val originalAudioLabel = if (hasOriginalAudio) "0:a" else (silenceInputIndex.toString() + ":a")
-                            graph.append(";[").append(originalAudioLabel).append("]volume=").append(options.audioVolume.coerceIn(0f,2f)).append("[a0]")
-                            graph.append(";[").append(musicInputIndex).append(":a]volume=").append(options.musicVolume.coerceIn(0f,2f)).append("[a1]")
+                            graph.append(";[").append(originalAudioLabel).append("]")
+                            if (removedDurationMs > 0L) {
+                                val cutStart = ((options.removeStartMs - startMs).coerceAtLeast(0L) / speedFactor).toDouble() / 1000.0
+                                val cutEnd = ((options.removeEndMs - startMs).coerceAtMost(endMs - startMs).coerceAtLeast(0L) / speedFactor).toDouble() / 1000.0
+                                if (cutEnd > cutStart) graph.append("aselect='not(between(t,$cutStart,$cutEnd))',asetpts=N/SR/TB,")
+                            }
+                            graph.append("volume=").append(options.audioVolume.coerceIn(0f,2f)).append("[a0]")
+                            graph.append(";[").append(musicInputIndex).append(":a]")
+                            if (removedDurationMs > 0L) {
+                                val cutStart = ((options.removeStartMs - startMs).coerceAtLeast(0L) / speedFactor).toDouble() / 1000.0
+                                val cutEnd = ((options.removeEndMs - startMs).coerceAtMost(endMs - startMs).coerceAtLeast(0L) / speedFactor).toDouble() / 1000.0
+                                if (cutEnd > cutStart) graph.append("aselect='not(between(t,$cutStart,$cutEnd))',asetpts=N/SR/TB,")
+                            }
+                            graph.append("volume=").append(options.musicVolume.coerceIn(0f,2f)).append("[a1]")
                             graph.append(";[a0][a1]amix=inputs=2:duration=longest:dropout_transition=2")
                             if (options.playbackSpeed != 1f) graph.append(",atempo=").append(speedFactor)
                             if (options.fadeInMs > 0L) graph.append(",afade=t=in:st=0:d=").append(seconds((options.fadeInMs / speedFactor).toLong()))
@@ -628,7 +640,7 @@ class FfmpegExportEngine(private val context: Context) {
             }.joinToString("\n")
         }
         val blocks = raw.replace("\r", "").trim().split(Regex("\\n\\s*\\n"))
-        val timeRegex = Regex("""\\d{1,2}:\\d{2}:\\d{2}[,.]\\d{3}|\\d{1,2}:\\d{2}[,.]\\d{3}""")
+        val timeRegex = Regex("""\d{1,2}:\d{2}:\d{2}[,.]\d{3}|\d{1,2}:\d{2}[,.]\d{3}""")
         val result = mutableListOf<String>()
         for (block in blocks) {
             val lines = block.lines().toMutableList()
