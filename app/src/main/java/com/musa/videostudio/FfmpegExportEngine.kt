@@ -21,13 +21,14 @@ class FfmpegExportEngine(private val context: Context) {
         val trimStartMs: Long = 0L, val trimEndMs: Long = 0L,
         val aspect: String = "أصلي", val zoom: Float = 1f,
         val offsetX: Float = 0f, val offsetY: Float = 0f,
+        val cropLeft: Float = 0f, val cropTop: Float = 0f, val cropWidth: Float = 1f, val cropHeight: Float = 1f,
         val subtitleUri: Uri? = null, val subtitleText: String = "",
         val subtitleSize: Int = 22, val subtitleColor: String = "أبيض",
         val subtitleAlignment: Int = 2, val subtitleMarginV: Int = 36,
         val subtitleOffsetX: Float = 0f, val subtitleOffsetY: Float = 0f, val subtitlePreviewWidthDp: Float = 360f,
         val subtitleBackground: Boolean = false, val subtitleBackgroundOpacity: Float = 0.65f,
         val subtitleOutline: Float = 2f, val subtitleBold: Boolean = false, val subtitleItalic: Boolean = false,
-        val fontUri: Uri? = null, val fontFamily: String = "", val logoUri: Uri? = null,
+        val fontUri: Uri? = null, val fontFamily: String = "", val applyFontToAll: Boolean = false, val logoUri: Uri? = null,
         val logoScale: Float = 1f, val logoOffsetX: Float = 0f, val logoOffsetY: Float = 0f, val logoOpacity: Float = 1f,
         val audioVolume: Float = 1f,
         val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f,
@@ -40,7 +41,7 @@ class FfmpegExportEngine(private val context: Context) {
         val overlayOpacity: Float = 0.85f, val overlayOffsetX: Float = 0f, val overlayOffsetY: Float = 0f
     ) {
         fun hasComposition(): Boolean = trimStartMs > 0L || trimEndMs > 0L ||
-            aspect != "أصلي" || zoom != 1f || offsetX != 0f || offsetY != 0f ||
+            aspect != "أصلي" || zoom != 1f || offsetX != 0f || offsetY != 0f || cropLeft != 0f || cropTop != 0f || cropWidth != 1f || cropHeight != 1f ||
             subtitleUri != null || subtitleText.isNotBlank() || logoUri != null || audioVolume != 1f ||
             brightness != 0f || contrast != 1f || saturation != 1f || blur > 0f || sharpen > 0f || sepia || logoRemoveBackground ||
             playbackSpeed != 1f || fadeInMs > 0L || fadeOutMs > 0L || musicUri != null || overlayVideoUri != null
@@ -68,9 +69,13 @@ class FfmpegExportEngine(private val context: Context) {
                 context.contentResolver.openInputStream(source)?.use { src -> input.outputStream().use { dst -> src.copyTo(dst) } }
                     ?: throw IllegalStateException("تعذر فتح الفيديو.")
                 val encoderProbe = FFmpegKit.execute("-hide_banner -encoders")
-                if (!ReturnCode.isSuccess(encoderProbe.returnCode) || !encoderProbe.output.orEmpty().contains("libsvtav1", true)) {
-                    throw IllegalStateException("مشفّر libsvtav1 غير موجود في المكتبة المضمّنة. لم يتم استخدام ترميز بديل.")
+                val encoderList = encoderProbe.output.orEmpty()
+                val videoEncoder = when {
+                    ReturnCode.isSuccess(encoderProbe.returnCode) && encoderList.contains("libsvtav1", true) -> "libsvtav1"
+                    ReturnCode.isSuccess(encoderProbe.returnCode) && encoderList.contains("libx264", true) -> "libx264"
+                    else -> throw IllegalStateException("لم أجد مشفّر AV1 أو H.264 داخل مكتبة FFmpeg المضمّنة.")
                 }
+                val videoCodecArgs = if (videoEncoder == "libsvtav1") "-c:v libsvtav1 -preset 6 -crf $crf" else "-c:v libx264 -preset veryfast -crf $crf -pix_fmt yuv420p"
                 val filterProbe = FFmpegKit.execute("-hide_banner -filters")
                 val filterList = filterProbe.output.orEmpty()
                 if (!ReturnCode.isSuccess(filterProbe.returnCode)) throw IllegalStateException("تعذر فحص فلاتر FFmpeg.")
@@ -122,6 +127,13 @@ class FfmpegExportEngine(private val context: Context) {
                     val zoom = options.zoom.coerceIn(1f, 4f)
                     if (zoom > 1.001f || options.offsetX != 0f || options.offsetY != 0f) {
                         filters.add("crop=iw/$zoom:ih/$zoom:(iw-iw/$zoom)/2-" + options.offsetX + ":(ih-ih/$zoom)/2-" + options.offsetY)
+                    }
+                    val cropW = options.cropWidth.coerceIn(0.1f, 1f)
+                    val cropH = options.cropHeight.coerceIn(0.1f, 1f)
+                    val cropX = options.cropLeft.coerceIn(0f, 1f - cropW)
+                    val cropY = options.cropTop.coerceIn(0f, 1f - cropH)
+                    if (cropW < 0.999f || cropH < 0.999f || cropX > 0f || cropY > 0f) {
+                        filters.add("crop=w=iw*$cropW:h=ih*$cropH:x=iw*$cropX:y=ih*$cropY")
                     }
                     if (options.aspect == "أصلي") {
                         filters.add("scale=-2:$outHeight:flags=lanczos")
@@ -248,7 +260,7 @@ class FfmpegExportEngine(private val context: Context) {
                                 (if (options.logoRemoveBackground) "colorkey=0x" + options.logoBackgroundColor.filter { it.isLetterOrDigit() }.take(6) + ":" + options.logoSimilarity.coerceIn(0f,1f) + ":" + options.logoBlend.coerceIn(0f,1f) + "," else "") +
                                 "colorchannelmixer=aa=" + options.logoOpacity.coerceIn(0f,1f) + ","
                             graph.append(";[").append(logoInputIndex).append(":v]").append(keyFilter)
-                                .append("scale=w=").append(width * 0.14 * logoScale).append(":h=-1[logo];[")
+                                .append("scale=w=").append(width * 0.14 * logoScale).append(":h=-1[logo]")
                             val logoPixelsPerDp = width.toFloat() / options.subtitlePreviewWidthDp.coerceAtLeast(1f)
                             val logoX = (options.logoOffsetX * logoPixelsPerDp).toInt()
                             val logoY = (options.logoOffsetY * logoPixelsPerDp).toInt()
@@ -301,7 +313,7 @@ class FfmpegExportEngine(private val context: Context) {
                         args.append("-af ").append(quote(audioFilters.joinToString(","))).append(' ')
                     }
                     args.append("-t ").append(seconds(outputDuration)).append(' ')
-                    args.append("-c:v libsvtav1 -preset 6 -crf ").append(crf).append(" -c:a aac -b:a 48k ")
+                    args.append(videoCodecArgs).append(" -c:a aac -b:a 48k ")
                     args.append("-movflags +faststart ").append(quote(output.path))
                     val cmd = args.toString()
                     FFmpegKit.executeAsync(cmd, { session ->
@@ -309,7 +321,7 @@ class FfmpegExportEngine(private val context: Context) {
                         val published = if (ok) publishToMovies(output) else false
                         input.delete(); logoFile?.delete(); overlayFile?.delete(); musicFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively(); running.set(false)
                         val message = if (!ok) "فشل FFmpeg: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))
-                            else if (published) "اكتمل تصدير AV1 وحُفظ في Movies/MusaVideoStudio"
+                            else if (published) "اكتمل التصدير باستخدام " + (if (videoEncoder == "libsvtav1") "AV1" else "H.264") + " وحُفظ في Movies/MusaVideoStudio"
                             else "اكتمل التصدير داخل مساحة التطبيق، لكن تعذر نسخه إلى مجلد Movies."
                         complete(Result(ok, if (ok) output else null, message))
                     }, { }, { stats: Statistics ->
