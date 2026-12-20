@@ -454,7 +454,26 @@ fun MusaStudioV2App() {
                                     Text(activeCue!!.text, color = if (subtitleColor == "أصفر") Color.Yellow else Color.White, fontSize = subtitleSize.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                                 }
                             }
-                            logoBitmap?.let { Image(bitmap = it, contentDescription = "الشعار", modifier = Modifier.align(Alignment.End).offset(x = logoOffsetX.dp, y = logoOffsetY.dp).size((54f * logoScale).dp).graphicsLayer(alpha = logoOpacity).padding(6.dp)) }
+                            logoBitmap?.let { bitmap ->
+                                Image(
+                                    bitmap = bitmap,
+                                    contentDescription = "الشعار — اسحب للتحريك واقرص للتكبير والتصغير",
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .offset(x = logoOffsetX.dp, y = logoOffsetY.dp)
+                                        .size((54f * logoScale).dp)
+                                        .graphicsLayer(alpha = logoOpacity)
+                                        .pointerInput(Unit) {
+                                            detectTransformGestures { _, pan, zoomChange, _ ->
+                                                val density = context.resources.displayMetrics.density
+                                                logoOffsetX = (logoOffsetX + pan.x / density).coerceIn(-350f, 350f)
+                                                logoOffsetY = (logoOffsetY + pan.y / density).coerceIn(-600f, 600f)
+                                                logoScale = (logoScale * zoomChange).coerceIn(0.2f, 3f)
+                                            }
+                                        }
+                                        .padding(6.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -590,6 +609,7 @@ fun MusaStudioV2App() {
                             "الشعار" -> {
                                 Button(onClick = { logoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد شعار / علامة مائية") }
                                 Text(logoUri?.lastPathSegment ?: "لم يتم اختيار شعار", color = Color.LightGray, fontSize = 11.sp)
+                                Text("حرّك الشعار بالسحب مباشرة داخل المعاينة، واستخدم إصبعين للتكبير والتصغير. سترى التغيير فوراً.", color = Color(0xFF9AAEFF), fontSize = 11.sp)
                                 Text("حجم الشعار: ${(logoScale * 100).toInt()}%", fontSize = 11.sp)
                                 Slider(value = logoScale, onValueChange = { logoScale = it }, valueRange = 0.2f..3f)
                                 Text("شفافية الشعار: ${(logoOpacity * 100).toInt()}%")
@@ -734,10 +754,25 @@ fun MusaStudioV2App() {
                             valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat()
                         )
                     }
-                    logoBitmap?.let {
-                        Image(bitmap = it, contentDescription = "الشعار",
-                            modifier = Modifier.align(Alignment.BottomEnd).offset(x = logoOffsetX.dp, y = logoOffsetY.dp)
-                                .size((54f * logoScale).dp).graphicsLayer(alpha = logoOpacity).padding(6.dp))
+                    logoBitmap?.let { bitmap ->
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = "الشعار — اسحب للتحريك واقرص للتكبير والتصغير",
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset(x = logoOffsetX.dp, y = logoOffsetY.dp)
+                                .size((54f * logoScale).dp)
+                                .graphicsLayer(alpha = logoOpacity)
+                                .pointerInput(Unit) {
+                                    detectTransformGestures { _, pan, zoomChange, _ ->
+                                        val density = context.resources.displayMetrics.density
+                                        logoOffsetX = (logoOffsetX + pan.x / density).coerceIn(-350f, 350f)
+                                        logoOffsetY = (logoOffsetY + pan.y / density).coerceIn(-600f, 600f)
+                                        logoScale = (logoScale * zoomChange).coerceIn(0.2f, 3f)
+                                    }
+                                }
+                                .padding(6.dp)
+                        )
                     }
                     TextButton(onClick = { fullscreenPreview = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                         Text("إغلاق ✕", color = Color.White)
