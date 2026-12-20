@@ -975,8 +975,10 @@ fun MusaStudioV2App() {
                     selectedPreset = localPreset
                     val height = localPreset.height ?: customHeight.toIntOrNull()
                     val crf = localPreset.crf ?: customCrf.toIntOrNull()
-                    if (height == null || height !in 144..4320 || crf == null || crf !in 0..63 || videoUri == null) {
-                        status = "تحقق من اختيار الفيديو والدقة (144–4320) و CRF (0–63)."
+                    if (height == null || height !in 144..4320 || crf == null || crf !in 0..63 || videoUri == null ||
+                        (logoRemoveBackground && logoUri != null && logoBackgroundColor.length != 6)) {
+                        status = if (logoRemoveBackground && logoUri != null && logoBackgroundColor.length != 6)
+                            "أدخل لون خلفية صحيحاً بصيغة HEX من 6 خانات." else "تحقق من اختيار الفيديو والدقة (144–4320) و CRF (0–63)."
                     } else {
                         val profile = FfmpegExportEngine.Profile(localPreset.title, localPreset.height, localPreset.crf, localPreset.parallel)
                         status = "يتم الآن فحص محرك AV1 وتجهيز التصدير..."
