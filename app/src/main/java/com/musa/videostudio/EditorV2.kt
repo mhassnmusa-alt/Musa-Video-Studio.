@@ -538,7 +538,11 @@ fun MusaStudioV2App() {
                                 update = { it.player = overlayPlayer }
                             )
                         }
-                        if (showFrameGuides) Box(Modifier.fillMaxSize().padding(12.dp).border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
+                        if (showFrameGuides) BoxWithConstraints(Modifier.fillMaxSize()) {
+                            Box(Modifier.offset(x = maxWidth * cropLeft, y = maxHeight * cropTop)
+                                .size(width = maxWidth * cropWidth, height = maxHeight * cropHeight)
+                                .border(2.dp, if (cropWidth < 0.999f || cropHeight < 0.999f || cropLeft > 0f || cropTop > 0f) Color.Yellow else Color.White.copy(alpha = 0.55f), RoundedCornerShape(2.dp)))
+                        }
                         IconButton(onClick = { fullscreenPreview = true }, modifier = Modifier.align(Alignment.TopEnd)) { Text("⛶", color = Color.White, fontSize = 25.sp) }
                         if (!activeCue?.text.isNullOrBlank()) {
                             val cueAlignment = when {
