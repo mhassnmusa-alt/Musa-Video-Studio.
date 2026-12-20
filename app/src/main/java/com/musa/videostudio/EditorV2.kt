@@ -93,6 +93,10 @@ fun MusaStudioV2App() {
     var positionMs by remember { mutableLongStateOf(0L) }
     var trimStart by remember { mutableLongStateOf(0L) }
     var trimEnd by remember { mutableLongStateOf(0L) }
+    var selectionStartMs by remember { mutableLongStateOf(-1L) }
+    var selectionEndMs by remember { mutableLongStateOf(-1L) }
+    var removeStartMs by remember { mutableLongStateOf(0L) }
+    var removeEndMs by remember { mutableLongStateOf(0L) }
     var splitPoints by remember { mutableStateOf(listOf<Long>()) }
     var showExport by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -188,7 +192,7 @@ fun MusaStudioV2App() {
         subtitleAlignment = 2; subtitleMarginV = 36; subtitleBackground = false
         subtitleBackgroundOpacity = 0.65f; subtitleOutline = 2f; subtitleBold = false; subtitleItalic = false
         subtitleOffsetX = 0f; subtitleOffsetY = 0f
-        durationMs = 0L; positionMs = 0L; trimStart = 0L; trimEnd = 0L; splitPoints = emptyList()
+        durationMs = 0L; positionMs = 0L; trimStart = 0L; trimEnd = 0L; selectionStartMs = -1L; selectionEndMs = -1L; removeStartMs = 0L; removeEndMs = 0L; splitPoints = emptyList()
         aspect = "أصلي"; previewZoom = 1f; previewOffsetX = 0f; previewOffsetY = 0f
         logoScale = 1f; logoOpacity = 1f; logoOffsetX = 0f; logoOffsetY = 0f; logoRemoveBackground = false
         logoBackgroundColor = "FFFFFF"; logoSimilarity = 0.18f; logoBlend = 0.08f
@@ -234,6 +238,8 @@ fun MusaStudioV2App() {
             subtitleOffsetY = data.optDouble("subtitleOffsetY", 0.0).toFloat()
             trimStart = data.optLong("trimStart", 0L)
             trimEnd = data.optLong("trimEnd", 0L)
+            removeStartMs = data.optLong("removeStartMs", 0L)
+            removeEndMs = data.optLong("removeEndMs", 0L)
             positionMs = data.optLong("positionMs", 0L)
             durationMs = data.optLong("durationMs", 0L)
             aspect = data.optString("aspect", "أصلي")
@@ -301,6 +307,8 @@ fun MusaStudioV2App() {
             .put("subtitleOffsetY", subtitleOffsetY)
             .put("trimStart", trimStart)
             .put("trimEnd", trimEnd)
+            .put("removeStartMs", removeStartMs)
+            .put("removeEndMs", removeEndMs)
             .put("positionMs", positionMs)
             .put("durationMs", durationMs)
             .put("aspect", aspect)
@@ -347,7 +355,7 @@ fun MusaStudioV2App() {
 
     LaunchedEffect(
         projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, musicUri, musicVolume, overlayVideoUri, overlayScale, overlayOpacity, overlayOffsetX, overlayOffsetY, subtitleText, subtitleSize, subtitleColor,
-        trimStart, trimEnd, aspect, previewZoom, previewOffsetX, previewOffsetY,
+        trimStart, trimEnd, removeStartMs, removeEndMs, aspect, previewZoom, previewOffsetX, previewOffsetY,
         logoScale, logoOpacity, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
         saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
         logoRemoveBackground, logoBackgroundColor, logoSimilarity, logoBlend, splitPoints,
@@ -646,17 +654,60 @@ fun MusaStudioV2App() {
                         if (filmstripFrames.isNotEmpty()) {
                             LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 itemsIndexed(filmstripFrames) { index, frame ->
-                                    Column(Modifier.width(58.dp).clickable {
-                                        val target = (index * 1000L).coerceAtMost((durationMs - 1L).coerceAtLeast(0L))
-                                        positionMs = target
-                                        exoPlayer.seekTo(target)
-                                    }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                    val secondMs = (index * 1000L).coerceAtMost((durationMs - 1L).coerceAtLeast(0L))
+                                    val inDeletedRange = removeEndMs > removeStartMs && secondMs in removeStartMs until removeEndMs
+                                    val inSelection = selectionStartMs >= 0L && selectionEndMs >= 0L &&
+                                        secondMs in minOf(selectionStartMs, selectionEndMs)..maxOf(selectionStartMs, selectionEndMs)
+                                    Column(Modifier.width(58.dp)
+                                        .border(if (inDeletedRange) 2.dp else if (inSelection) 2.dp else 0.dp,
+                                            if (inDeletedRange) Color.Red else Color.Yellow, RoundedCornerShape(3.dp))
+                                        .clickable {
+                                            positionMs = secondMs
+                                            exoPlayer.seekTo(secondMs)
+                                            if (selectionStartMs < 0L || selectionEndMs >= 0L) {
+                                                selectionStartMs = secondMs
+                                                selectionEndMs = -1L
+                                            } else {
+                                                selectionEndMs = secondMs
+                                                if (selectionEndMs < selectionStartMs) {
+                                                    val swap = selectionStartMs
+                                                    selectionStartMs = selectionEndMs
+                                                    selectionEndMs = swap
+                                                }
+                                            }
+                                        }, horizontalAlignment = Alignment.CenterHorizontally) {
                                         Image(frame.asImageBitmap(), contentDescription = "الثانية ${index + 1}", modifier = Modifier.fillMaxWidth().height(38.dp))
                                         Text(formatStudioTime(index * 1000L), fontSize = 8.sp, color = Color.LightGray, maxLines = 1)
                                     }
                                 }
                             }
                         } else Text("جارٍ تجهيز لقطات الفيديو لكل ثانية…", color = Color.Gray, fontSize = 10.sp)
+                        if (selectionStartMs >= 0L) {
+                            Text(
+                                if (selectionEndMs >= 0L) "النطاق المحدد: ${formatStudioTime(minOf(selectionStartMs, selectionEndMs))} — ${formatStudioTime(maxOf(selectionStartMs, selectionEndMs))}"
+                                else "بداية التحديد: ${formatStudioTime(selectionStartMs)} — اختر ثانية النهاية من شريط الفيديو",
+                                color = Color.Yellow, fontSize = 10.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    enabled = selectionEndMs > selectionStartMs,
+                                    onClick = {
+                                        removeStartMs = selectionStartMs
+                                        removeEndMs = selectionEndMs
+                                        status = "تم تحديد الجزء للحذف مع ترجمتِه؛ سيُستبعد عند التصدير."
+                                        selectionStartMs = -1L
+                                        selectionEndMs = -1L
+                                    }
+                                ) { Text("حذف المحدد مع ترجمته") }
+                                TextButton(onClick = { selectionStartMs = -1L; selectionEndMs = -1L }) { Text("إلغاء التحديد") }
+                            }
+                        }
+                        if (removeEndMs > removeStartMs) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("سيُحذف: ${formatStudioTime(removeStartMs)} — ${formatStudioTime(removeEndMs)}", color = Color.Red, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { removeStartMs = 0L; removeEndMs = 0L }) { Text("تراجع") }
+                            }
+                        }
                         Text("الترجمة — اضغط على أي مقطع للانتقال إلى توقيته", color = Color(0xFF9AAEFF), fontSize = 10.sp)
                         if (durationMs > 0L && cues.isNotEmpty()) {
                             val timelineWidth = ((durationMs / 1000f) * 58f).coerceAtLeast(58f)
@@ -1125,6 +1176,8 @@ fun MusaStudioV2App() {
                             options = FfmpegExportEngine.RenderOptions(
                                 trimStartMs = trimStart,
                                 trimEndMs = if (durationMs > 0L && trimEnd >= durationMs) 0L else trimEnd,
+                                removeStartMs = removeStartMs,
+                                removeEndMs = removeEndMs,
                                 aspect = aspect,
                                 zoom = previewZoom,
                                 offsetX = previewOffsetX,
