@@ -755,11 +755,14 @@ fun MusaStudioV2App() {
                                     Checkbox(checked = logoRemoveBackground, onCheckedChange = { logoRemoveBackground = it })
                                     Text("إزالة خلفية بلون موحد من الشعار")
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     listOf("FFFFFF" to "أبيض", "000000" to "أسود", "00FF00" to "أخضر", "0000FF" to "أزرق").forEach { (hex, title) ->
                                         FilterChip(selected = logoBackgroundColor == hex, onClick = { logoBackgroundColor = hex }, label = { Text(title) })
                                     }
                                 }
+                                OutlinedTextField(logoBackgroundColor, { value ->
+                                    logoBackgroundColor = value.uppercase().filter { it in "0123456789ABCDEF" }.take(6)
+                                }, modifier = Modifier.fillMaxWidth(), label = { Text("لون الخلفية المخصص HEX (6 خانات)") }, singleLine = true)
                                 Text("قوة إزالة اللون: ${(logoSimilarity * 100).toInt()}%")
                                 Slider(value = logoSimilarity, onValueChange = { logoSimilarity = it }, valueRange = 0.05f..0.6f)
                                 Text("تنعيم الحواف: ${(logoBlend * 100).toInt()}%")
