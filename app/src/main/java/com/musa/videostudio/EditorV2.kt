@@ -142,6 +142,7 @@ fun MusaStudioV2App() {
     var cropTop by remember { mutableFloatStateOf(0f) }
     var cropWidth by remember { mutableFloatStateOf(1f) }
     var cropHeight by remember { mutableFloatStateOf(1f) }
+    var cropApplied by remember { mutableStateOf(false) }
     var applyFontToAll by remember { mutableStateOf(false) }
     var filmstripFrames by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
 
@@ -200,7 +201,7 @@ fun MusaStudioV2App() {
         audioVolume = 1f; musicVolume = 0.7f; overlayScale = 0.35f; overlayOpacity = 0.85f; overlayOffsetX = 0f; overlayOffsetY = 0f
         brightness = 0f; contrast = 1f; saturation = 1f; blur = 0f; sharpen = 0f; sepia = false
         playbackSpeed = 1f; fadeInMs = 0f; fadeOutMs = 0f
-        showFrameGuides = true; cropLeft = 0f; cropTop = 0f; cropWidth = 1f; cropHeight = 1f; applyFontToAll = false
+        showFrameGuides = true; cropLeft = 0f; cropTop = 0f; cropWidth = 1f; cropHeight = 1f; cropApplied = false; applyFontToAll = false
         status = "مشروع جديد — استورد فيديو للبدء."
     }
 
@@ -266,6 +267,7 @@ fun MusaStudioV2App() {
             cropTop = data.optDouble("cropTop", 0.0).toFloat()
             cropWidth = data.optDouble("cropWidth", 1.0).toFloat()
             cropHeight = data.optDouble("cropHeight", 1.0).toFloat()
+            cropApplied = data.optBoolean("cropApplied", cropLeft > 0f || cropTop > 0f || cropWidth < 0.999f || cropHeight < 0.999f)
             applyFontToAll = data.optBoolean("applyFontToAll", false)
             logoRemoveBackground = data.optBoolean("logoRemoveBackground", false)
             logoBackgroundColor = data.optString("logoBackgroundColor", "FFFFFF")
@@ -335,6 +337,7 @@ fun MusaStudioV2App() {
             .put("cropTop", cropTop)
             .put("cropWidth", cropWidth)
             .put("cropHeight", cropHeight)
+            .put("cropApplied", cropApplied)
             .put("applyFontToAll", applyFontToAll)
             .put("logoRemoveBackground", logoRemoveBackground)
             .put("logoBackgroundColor", logoBackgroundColor)
@@ -360,7 +363,7 @@ fun MusaStudioV2App() {
         logoScale, logoOpacity, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
         saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
         logoRemoveBackground, logoBackgroundColor, logoSimilarity, logoBlend, splitPoints,
-        fontFamily, showFrameGuides, cropLeft, cropTop, cropWidth, cropHeight, applyFontToAll
+        fontFamily, showFrameGuides, cropLeft, cropTop, cropWidth, cropHeight, cropApplied, applyFontToAll
     ) {
         if (inEditor) saveProjectNow()
     }
@@ -552,12 +555,12 @@ fun MusaStudioV2App() {
                         AndroidView(
                             modifier = Modifier.fillMaxSize()
                                 .graphicsLayer {
-                                    val cropW = cropWidth.coerceIn(0.1f, 1f)
-                                    val cropH = cropHeight.coerceIn(0.1f, 1f)
+                                    val cropW = (if (cropApplied) cropWidth else 1f).coerceIn(0.1f, 1f)
+                                    val cropH = (if (cropApplied) cropHeight else 1f).coerceIn(0.1f, 1f)
                                     scaleX = previewZoom / cropW
                                     scaleY = previewZoom / cropH
-                                    translationX = (0.5f - (cropLeft.coerceIn(0f, 1f - cropW) + cropW / 2f)) * size.width / cropW + previewOffsetX
-                                    translationY = (0.5f - (cropTop.coerceIn(0f, 1f - cropH) + cropH / 2f)) * size.height / cropH + previewOffsetY
+                                    translationX = (0.5f - ((if (cropApplied) cropLeft else 0f).coerceIn(0f, 1f - cropW) + cropW / 2f)) * size.width / cropW + previewOffsetX
+                                    translationY = (0.5f - ((if (cropApplied) cropTop else 0f).coerceIn(0f, 1f - cropH) + cropH / 2f)) * size.height / cropH + previewOffsetY
                                 }
                                 .pointerInput(Unit) {
                                     detectTransformGestures { _, pan, zoomChange, _ ->
@@ -578,7 +581,7 @@ fun MusaStudioV2App() {
                             )
                         }
                         if (showFrameGuides) {
-                            val cropActive = cropLeft > 0f || cropTop > 0f || cropWidth < 0.999f || cropHeight < 0.999f
+                            val cropActive = cropApplied
                             Box(Modifier.fillMaxSize().border(
                                 2.dp,
                                 if (cropActive) Color.Yellow else Color(0xFF22D3EE),
@@ -787,16 +790,16 @@ fun MusaStudioV2App() {
                                 Text("اقتصاص جزء محدد من شاشة الفيديو", fontWeight = FontWeight.Bold)
                                 Text("حدّد حدود الجزء الذي تريد الاحتفاظ به. سيُطبّق الاقتصاص عند التصدير.", color = Color.LightGray, fontSize = 10.sp)
                                 Text("الحد الأيسر: ${(cropLeft * 100).toInt()}%")
-                                Slider(value = cropLeft, onValueChange = { cropLeft = it.coerceIn(0f, 0.8f); cropWidth = cropWidth.coerceAtMost(1f - cropLeft).coerceAtLeast(0.1f) }, valueRange = 0f..0.8f)
+                                Slider(value = cropLeft, onValueChange = { cropLeft = it.coerceIn(0f, 0.8f); cropWidth = cropWidth.coerceAtMost(1f - cropLeft).coerceAtLeast(0.1f); cropApplied = true }, valueRange = 0f..0.8f)
                                 Text("الحد العلوي: ${(cropTop * 100).toInt()}%")
-                                Slider(value = cropTop, onValueChange = { cropTop = it.coerceIn(0f, 0.8f); cropHeight = cropHeight.coerceAtMost(1f - cropTop).coerceAtLeast(0.1f) }, valueRange = 0f..0.8f)
+                                Slider(value = cropTop, onValueChange = { cropTop = it.coerceIn(0f, 0.8f); cropHeight = cropHeight.coerceAtMost(1f - cropTop).coerceAtLeast(0.1f); cropApplied = true }, valueRange = 0f..0.8f)
                                 Text("عرض الجزء: ${(cropWidth * 100).toInt()}%")
-                                Slider(value = cropWidth, onValueChange = { cropWidth = it.coerceIn(0.1f, 1f - cropLeft) }, valueRange = 0.1f..(1f - cropLeft).coerceAtLeast(0.1f))
+                                Slider(value = cropWidth, onValueChange = { cropWidth = it.coerceIn(0.1f, 1f - cropLeft); cropApplied = true }, valueRange = 0.1f..(1f - cropLeft).coerceAtLeast(0.1f))
                                 Text("ارتفاع الجزء: ${(cropHeight * 100).toInt()}%")
-                                Slider(value = cropHeight, onValueChange = { cropHeight = it.coerceIn(0.1f, 1f - cropTop) }, valueRange = 0.1f..(1f - cropTop).coerceAtLeast(0.1f))
+                                Slider(value = cropHeight, onValueChange = { cropHeight = it.coerceIn(0.1f, 1f - cropTop); cropApplied = true }, valueRange = 0.1f..(1f - cropTop).coerceAtLeast(0.1f))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { showFrameGuides = true; status = "أُظهر إطار المعاينة." }) { Text("إظهار إطار الفيديو") }
-                                    OutlinedButton(onClick = { cropLeft = 0f; cropTop = 0f; cropWidth = 1f; cropHeight = 1f }) { Text("إعادة ضبط الاقتصاص") }
+                                    Button(onClick = { cropApplied = true; showFrameGuides = true; saveProjectNow(); status = "تم اعتماد الاقتصاص وحفظه وسيبقى عند الانتقال بين الأدوات." }) { Text("اعتماد الاقتصاص وحفظه") }
+                                    OutlinedButton(onClick = { cropLeft = 0f; cropTop = 0f; cropWidth = 1f; cropHeight = 1f; cropApplied = false; saveProjectNow() }) { Text("إعادة ضبط الاقتصاص") }
                                 }
                             }
                             "قص" -> {
@@ -1208,10 +1211,10 @@ fun MusaStudioV2App() {
                                 zoom = previewZoom,
                                 offsetX = previewOffsetX,
                                 offsetY = previewOffsetY,
-                                cropLeft = cropLeft,
-                                cropTop = cropTop,
-                                cropWidth = cropWidth,
-                                cropHeight = cropHeight,
+                                cropLeft = if (cropApplied) cropLeft else 0f,
+                                cropTop = if (cropApplied) cropTop else 0f,
+                                cropWidth = if (cropApplied) cropWidth else 1f,
+                                cropHeight = if (cropApplied) cropHeight else 1f,
                                 subtitleUri = subtitleUri,
                                 subtitleText = subtitleText,
                                 subtitleSize = subtitleSize.toInt(),
