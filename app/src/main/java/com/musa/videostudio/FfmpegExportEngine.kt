@@ -268,7 +268,7 @@ class FfmpegExportEngine(private val context: Context) {
                         args.append("-af ").append(quote(audioFilters.joinToString(","))).append(' ')
                     }
                     args.append("-t ").append(seconds(outputDuration)).append(' ')
-                    args.append("-c:v libsvtav1 -preset 6 -crf ").append(crf).append(" -c:a aac -b:a 192k ")
+                    args.append("-c:v libsvtav1 -preset 6 -crf ").append(crf).append(" -c:a aac -b:a 48k ")
                     args.append("-movflags +faststart ").append(quote(output.path))
                     val cmd = args.toString()
                     FFmpegKit.executeAsync(cmd, { session ->
