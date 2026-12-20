@@ -188,7 +188,7 @@ class FfmpegExportEngine(private val context: Context) {
                         val backColor = "&H" + "%02X".format(java.util.Locale.US, bgAlpha) + "000000"
                         val borderStyle = if (options.subtitleBackground) 3 else 1
                         val fontOption = fontDir?.let { ":fontsdir='" + filterPath(it.absolutePath) + "'" }.orEmpty()
-                        val fontName = options.fontFamily.trim().ifBlank { "Arial" }.replace(",", "")
+                        val fontName = options.fontFamily.trim().ifBlank { "Arial" }.replace(",", "").replace("'", "")
                         val alignment = options.subtitleAlignment.coerceIn(1,9)
                         val outputPixelsPerDp = width.toFloat() / options.subtitlePreviewWidthDp.coerceAtLeast(1f)
                         val horizontalShift = (options.subtitleOffsetX * outputPixelsPerDp).toInt()
