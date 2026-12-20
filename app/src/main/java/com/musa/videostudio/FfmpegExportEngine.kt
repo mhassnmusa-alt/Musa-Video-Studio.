@@ -249,9 +249,12 @@ class FfmpegExportEngine(private val context: Context) {
                                 "colorchannelmixer=aa=" + options.logoOpacity.coerceIn(0f,1f) + ","
                             graph.append(";[").append(logoInputIndex).append(":v]").append(keyFilter)
                                 .append("scale=w=").append(width * 0.14 * logoScale).append(":h=-1[logo];[")
+                            val logoPixelsPerDp = width.toFloat() / options.subtitlePreviewWidthDp.coerceAtLeast(1f)
+                            val logoX = (options.logoOffsetX * logoPixelsPerDp).toInt()
+                            val logoY = (options.logoOffsetY * logoPixelsPerDp).toInt()
                                 .append(currentVideoLabel).append("][logo]overlay=x='W-w-24+")
-                                .append(options.logoOffsetX.toInt()).append("':y='H-h-24+")
-                                .append(options.logoOffsetY.toInt()).append("':format=auto[vlogo]")
+                                .append(logoX).append("':y='H-h-24+")
+                                .append(logoY).append("':format=auto[vlogo]")
                             currentVideoLabel = "vlogo"
                         }
                         if (overlayFile != null) {
