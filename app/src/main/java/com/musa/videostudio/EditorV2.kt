@@ -510,7 +510,7 @@ fun MusaStudioV2App() {
             }
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black, RoundedCornerShape(14.dp)).border(if (showFrameGuides) 2.dp else 1.dp, if (showFrameGuides) Color(0xFF22D3EE) else Color(0xFF334155), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().height(230.dp).background(Color.Black, RoundedCornerShape(14.dp)).border(if (showFrameGuides) 2.dp else 1.dp, if (showFrameGuides) Color(0xFF22D3EE) else Color(0xFF334155), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
                     if (videoUri == null) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("معاينة الفيديو", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -540,9 +540,13 @@ fun MusaStudioV2App() {
                             )
                         }
                         if (showFrameGuides) BoxWithConstraints(Modifier.fillMaxSize()) {
+                            if (cropTop > 0f) Box(Modifier.fillMaxWidth().height(maxHeight * cropTop).background(Color.Black.copy(alpha = 0.38f)))
+                            if (cropTop + cropHeight < 1f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(maxHeight * (1f - cropTop - cropHeight)).background(Color.Black.copy(alpha = 0.38f)))
+                            if (cropLeft > 0f) Box(Modifier.offset(y = maxHeight * cropTop).width(maxWidth * cropLeft).height(maxHeight * cropHeight).background(Color.Black.copy(alpha = 0.38f)))
+                            if (cropLeft + cropWidth < 1f) Box(Modifier.align(Alignment.TopEnd).offset(y = maxHeight * cropTop).width(maxWidth * (1f - cropLeft - cropWidth)).height(maxHeight * cropHeight).background(Color.Black.copy(alpha = 0.38f)))
                             Box(Modifier.offset(x = maxWidth * cropLeft, y = maxHeight * cropTop)
                                 .size(width = maxWidth * cropWidth, height = maxHeight * cropHeight)
-                                .border(2.dp, if (cropWidth < 0.999f || cropHeight < 0.999f || cropLeft > 0f || cropTop > 0f) Color.Yellow else Color.White.copy(alpha = 0.55f), RoundedCornerShape(2.dp)))
+                                .border(2.dp, if (cropWidth < 0.999f || cropHeight < 0.999f || cropLeft > 0f || cropTop > 0f) Color.Yellow else Color.White.copy(alpha = 0.65f), RoundedCornerShape(2.dp)))
                         }
                         IconButton(onClick = { fullscreenPreview = true }, modifier = Modifier.align(Alignment.TopEnd)) { Text("⛶", color = Color.White, fontSize = 25.sp) }
                         if (!activeCue?.text.isNullOrBlank()) {
@@ -597,6 +601,7 @@ fun MusaStudioV2App() {
                     }
                 }
 
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(formatStudioTime(positionMs), color = Color.White, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -920,6 +925,7 @@ fun MusaStudioV2App() {
                     }
                 }
                 Text(status, color = Color.LightGray, fontSize = 10.sp, modifier = Modifier.padding(bottom = 6.dp))
+                }
             }
         }
     }
