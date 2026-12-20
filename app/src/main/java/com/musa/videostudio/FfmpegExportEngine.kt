@@ -252,7 +252,7 @@ class FfmpegExportEngine(private val context: Context) {
                             val logoPixelsPerDp = width.toFloat() / options.subtitlePreviewWidthDp.coerceAtLeast(1f)
                             val logoX = (options.logoOffsetX * logoPixelsPerDp).toInt()
                             val logoY = (options.logoOffsetY * logoPixelsPerDp).toInt()
-                                .append(currentVideoLabel).append("][logo]overlay=x='W-w-24+")
+                            graph.append(";[").append(currentVideoLabel).append("][logo]overlay=x='W-w-24+")
                                 .append(logoX).append("':y='H-h-24+")
                                 .append(logoY).append("':format=auto[vlogo]")
                             currentVideoLabel = "vlogo"
