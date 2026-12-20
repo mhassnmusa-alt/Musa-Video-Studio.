@@ -51,8 +51,9 @@ class FfmpegExportEngine(private val context: Context) {
     fun inspectEncoders(callback: (Boolean, String) -> Unit) {
         Thread {
             val session = FFmpegKit.execute("-hide_banner -encoders")
-            val found = ReturnCode.isSuccess(session.returnCode) && session.output.orEmpty().contains("libsvtav1", true)
-            callback(found, if (found) "libsvtav1 متوفر" else "هذه المكتبة لا تحتوي libsvtav1؛ لن يبدأ التصدير.")
+            val output = session.output.orEmpty()
+            val found = ReturnCode.isSuccess(session.returnCode) && output.contains("libaom-av1", true)
+            callback(found, if (found) "مشفّر AV1 (libaom-av1) متوفر" else "مشفّر AV1 غير متوفر في مكتبة FFmpeg المضمّنة.")
         }.start()
     }
 
@@ -70,11 +71,10 @@ class FfmpegExportEngine(private val context: Context) {
                     ?: throw IllegalStateException("تعذر فتح الفيديو.")
                 val encoderProbe = FFmpegKit.execute("-hide_banner -encoders")
                 val encoderList = encoderProbe.output.orEmpty()
-                val videoEncoder = when {
-                    ReturnCode.isSuccess(encoderProbe.returnCode) && encoderList.contains("libsvtav1", true) -> "libsvtav1"
-                    ReturnCode.isSuccess(encoderProbe.returnCode) && encoderList.contains("libx264", true) -> "libx264"
-                    else -> throw IllegalStateException("لم أجد مشفّر AV1 أو H.264 داخل مكتبة FFmpeg المضمّنة.")
+                if (!ReturnCode.isSuccess(encoderProbe.returnCode) || !encoderList.contains("libaom-av1", true)) {
+                    throw IllegalStateException("مشفّر AV1 الحقيقي (libaom-av1) غير موجود في مكتبة FFmpeg المضمّنة. أوقفت التصدير بدلاً من التحويل الصامت إلى H.264.")
                 }
+                val videoEncoder = "libaom-av1"
                 val filterProbe = FFmpegKit.execute("-hide_banner -filters")
                 val filterList = filterProbe.output.orEmpty()
                 if (!ReturnCode.isSuccess(filterProbe.returnCode)) throw IllegalStateException("تعذر فحص فلاتر FFmpeg.")
@@ -102,7 +102,7 @@ class FfmpegExportEngine(private val context: Context) {
                 val height = profile.height ?: customHeight
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
-                val videoCodecArgs = if (videoEncoder == "libsvtav1") "-c:v libsvtav1 -preset 6 -crf $crf" else "-c:v libx264 -preset veryfast -crf $crf -pix_fmt yuv420p"
+                val videoCodecArgs = "-c:v libaom-av1 -cpu-used 8 -row-mt 1 -crf $crf -b:v 0"
                 val startMs = options.trimStartMs.coerceAtLeast(0L)
                 val endMs = if (options.trimEndMs <= 0L) (duration * 1000).toLong() else options.trimEndMs
                 val speedFactor = options.playbackSpeed.coerceIn(0.5f, 2f)
@@ -317,12 +317,21 @@ class FfmpegExportEngine(private val context: Context) {
                     args.append("-movflags +faststart ").append(quote(output.path))
                     val cmd = args.toString()
                     FFmpegKit.executeAsync(cmd, { session ->
-                        val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
+                        val commandSucceeded = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
+                        val encodedCodec = if (commandSucceeded) {
+                            val codecProbe = FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 \${quote(output.path)}")
+                            codecProbe.output.orEmpty().trim().lowercase()
+                        } else ""
+                        val ok = commandSucceeded && encodedCodec == "av1"
                         val published = if (ok) publishToMovies(output) else false
                         input.delete(); logoFile?.delete(); overlayFile?.delete(); musicFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively(); running.set(false)
-                        val message = if (!ok) "فشل FFmpeg: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))
-                            else if (published) "اكتمل التصدير باستخدام " + (if (videoEncoder == "libsvtav1") "AV1" else "H.264") + " وحُفظ في Movies/MusaVideoStudio"
-                            else "اكتمل التصدير داخل مساحة التطبيق، لكن تعذر نسخه إلى مجلد Movies."
+                        val message = when {
+                            !commandSucceeded -> "فشل ترميز AV1: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))
+                            !ok -> "رفضت اعتماد الملف لأن فحصه لم يؤكد أن ترميز الفيديو AV1. نتيجة الفحص: " + encodedCodec
+                            published -> "اكتمل ضغط AV1 الحقيقي (libaom-av1) وتم التحقق منه وحُفظ في Movies/MusaVideoStudio."
+                            else -> "اكتمل ضغط AV1 الحقيقي وتم التحقق منه داخل مساحة التطبيق، لكن تعذر نسخه إلى مجلد Movies."
+                        }
+                        if (!ok) output.delete()
                         complete(Result(ok, if (ok) output else null, message))
                     }, { }, { stats: Statistics ->
                         progress((stats.time.toFloat() / (outputDuration.coerceAtLeast(1L).toFloat())).coerceIn(0f, 0.99f))
@@ -350,8 +359,8 @@ class FfmpegExportEngine(private val context: Context) {
                 context.contentResolver.openInputStream(source)?.use { src -> input.outputStream().use { dst -> src.copyTo(dst) } }
                     ?: throw IllegalStateException("تعذر فتح الفيديو.")
                 val encoderProbe = FFmpegKit.execute("-hide_banner -encoders")
-                if (!ReturnCode.isSuccess(encoderProbe.returnCode) || !encoderProbe.output.orEmpty().contains("libsvtav1", true)) {
-                    throw IllegalStateException("مشفّر libsvtav1 غير موجود في المكتبة.")
+                if (!ReturnCode.isSuccess(encoderProbe.returnCode) || !encoderProbe.output.orEmpty().contains("libaom-av1", true)) {
+                    throw IllegalStateException("مشفّر AV1 الحقيقي (libaom-av1) غير موجود في المكتبة.")
                 }
                 val probe = FFprobeKit.execute("-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 " + quote(input.path))
                 val duration = probe.output.orEmpty().trim().toDoubleOrNull()
@@ -373,8 +382,8 @@ class FfmpegExportEngine(private val context: Context) {
                     val output = File(outputDir, "video_M_segment_" + (index + 1) + "_" + System.currentTimeMillis() + ".mp4")
                     val command = "-y -ss " + seconds(start) + " -i " + quote(input.path) +
                         " -t " + seconds(length) + " -vf scale=-2:" + height +
-                        ":flags=lanczos -c:v libsvtav1 -preset 6 -crf " + crf +
-                        " -c:a aac -b:a 192k -movflags +faststart " + quote(output.path)
+                        ":flags=lanczos -c:v libaom-av1 -cpu-used 8 -row-mt 1 -crf " + crf +
+                        " -b:v 0 -c:a aac -b:a 48k -movflags +faststart " + quote(output.path)
                     FFmpegKit.executeAsync(command, { session ->
                         val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0L
                         if (!ok) {
@@ -407,7 +416,7 @@ class FfmpegExportEngine(private val context: Context) {
         for (i in 0 until parts) {
             val start = segmentDuration * i
             val length = if (i == parts - 1) duration - start else segmentDuration
-            val codec = if (videoEncoder == "libsvtav1") "-c:v libsvtav1 -preset 6 -crf $crf" else "-c:v libx264 -preset veryfast -crf $crf -pix_fmt yuv420p"
+            val codec = "-c:v libaom-av1 -cpu-used 8 -row-mt 1 -crf $crf -b:v 0"
             val cmd = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos $codec -c:a aac -b:a 48k -avoid_negative_ts make_zero ${quote(partFiles[i].path)}"
             FFmpegKit.executeAsync(cmd, { session ->
                 if (!ReturnCode.isSuccess(session.returnCode) || !partFiles[i].exists() || partFiles[i].length() == 0L) failed.set(true)
