@@ -372,9 +372,17 @@ fun MusaStudioV2App() {
 
     val cues = remember(subtitleText) { parseStudioSubtitles(subtitleText) }
     val activeCue = cues.lastOrNull { positionMs in it.startMs..it.endMs }
-    val logoBitmap = remember(logoUri) {
+    val logoBitmap = remember(logoUri, logoRemoveBackground, logoBackgroundColor, logoSimilarity, logoBlend) {
         logoUri?.let { uri -> runCatching {
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val decoded = BitmapFactory.decodeStream(stream)
+                if (decoded == null) null else {
+                    val scale = minOf(1f, 768f / maxOf(decoded.width, decoded.height).toFloat())
+                    val previewBitmap = if (scale < 1f) Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true) else decoded
+                    if (logoRemoveBackground) makeColorKeyPreview(previewBitmap, logoBackgroundColor, logoSimilarity, logoBlend).asImageBitmap()
+                    else previewBitmap.asImageBitmap()
+                }
+            }
         }.getOrNull() }
     }
 
@@ -479,32 +487,54 @@ fun MusaStudioV2App() {
                             )
                         }
                         IconButton(onClick = { fullscreenPreview = true }, modifier = Modifier.align(Alignment.TopEnd)) { Text("⛶", color = Color.White, fontSize = 25.sp) }
-                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (!activeCue?.text.isNullOrBlank()) {
-                                Surface(color = Color(0x99000000), shape = RoundedCornerShape(5.dp)) {
-                                    Text(activeCue!!.text, color = if (subtitleColor == "أصفر") Color.Yellow else Color.White, fontSize = subtitleSize.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                                }
+                        if (!activeCue?.text.isNullOrBlank()) {
+                            val cueAlignment = when {
+                                subtitleAlignment in 7..9 -> when (subtitleAlignment) { 7 -> Alignment.TopStart; 9 -> Alignment.TopEnd; else -> Alignment.TopCenter }
+                                subtitleAlignment in 4..6 -> when (subtitleAlignment) { 4 -> Alignment.CenterStart; 6 -> Alignment.CenterEnd; else -> Alignment.Center }
+                                else -> when (subtitleAlignment) { 1 -> Alignment.BottomStart; 3 -> Alignment.BottomEnd; else -> Alignment.BottomCenter }
                             }
-                            logoBitmap?.let { bitmap ->
-                                Image(
-                                    bitmap = bitmap,
-                                    contentDescription = "الشعار — اسحب للتحريك واقرص للتكبير والتصغير",
-                                    modifier = Modifier
-                                        .align(Alignment.End)
-                                        .offset(x = logoOffsetX.dp, y = logoOffsetY.dp)
-                                        .size((54f * logoScale).dp)
-                                        .graphicsLayer(alpha = logoOpacity)
+                            Box(Modifier.fillMaxSize().padding(
+                                start = 12.dp, end = 12.dp,
+                                top = if (subtitleAlignment in 7..9) subtitleMarginV.dp else 12.dp,
+                                bottom = if (subtitleAlignment in 1..3) subtitleMarginV.dp else 12.dp
+                            ), contentAlignment = cueAlignment) {
+                                Text(activeCue!!.text,
+                                    color = if (subtitleColor == "أصفر") Color.Yellow else Color.White,
+                                    fontSize = subtitleSize.sp, textAlign = TextAlign.Center,
+                                    fontWeight = if (subtitleBold) FontWeight.Bold else FontWeight.Normal,
+                                    fontStyle = if (subtitleItalic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                                    modifier = Modifier.offset(x = subtitleOffsetX.dp, y = subtitleOffsetY.dp)
+                                        .background(if (subtitleBackground) Color.Black.copy(alpha = subtitleBackgroundOpacity) else Color.Transparent, RoundedCornerShape(5.dp))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
                                         .pointerInput(Unit) {
-                                            detectTransformGestures { _, pan, zoomChange, _ ->
+                                            detectDragGestures { change, drag ->
+                                                change.consume()
                                                 val density = context.resources.displayMetrics.density
-                                                logoOffsetX = (logoOffsetX + pan.x / density).coerceIn(-350f, 350f)
-                                                logoOffsetY = (logoOffsetY + pan.y / density).coerceIn(-600f, 600f)
-                                                logoScale = (logoScale * zoomChange).coerceIn(0.2f, 3f)
+                                                subtitleOffsetX = (subtitleOffsetX + drag.x / density).coerceIn(-500f, 500f)
+                                                subtitleOffsetY = (subtitleOffsetY + drag.y / density).coerceIn(-900f, 900f)
                                             }
                                         }
-                                        .padding(6.dp)
                                 )
                             }
+                        }
+                        logoBitmap?.let { bitmap ->
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = "الشعار — اسحب للتحريك واقرص للتكبير والتصغير",
+                                modifier = Modifier.align(Alignment.BottomEnd)
+                                    .offset(x = logoOffsetX.dp, y = logoOffsetY.dp)
+                                    .size((54f * logoScale).dp)
+                                    .graphicsLayer(alpha = logoOpacity)
+                                    .pointerInput(Unit) {
+                                        detectTransformGestures { _, pan, zoomChange, _ ->
+                                            val density = context.resources.displayMetrics.density
+                                            logoOffsetX = (logoOffsetX + pan.x / density).coerceIn(-350f, 350f)
+                                            logoOffsetY = (logoOffsetY + pan.y / density).coerceIn(-600f, 600f)
+                                            logoScale = (logoScale * zoomChange).coerceIn(0.2f, 3f)
+                                        }
+                                    }
+                                    .padding(6.dp)
+                            )
                         }
                     }
                 }
@@ -1001,6 +1031,32 @@ fun MusaStudioV2App() {
             confirmButton = { TextButton(onClick = { showSettings = false }) { Text("تم") } }
         )
     }
+}
+
+private fun makeColorKeyPreview(source: android.graphics.Bitmap, hex: String, similarity: Float, blend: Float): android.graphics.Bitmap {
+    val target = runCatching { android.graphics.Color.parseColor("#" + hex.filter { it.isLetterOrDigit() }.take(6)) }
+        .getOrDefault(android.graphics.Color.WHITE)
+    val tr = android.graphics.Color.red(target).toFloat()
+    val tg = android.graphics.Color.green(target).toFloat()
+    val tb = android.graphics.Color.blue(target).toFloat()
+    val threshold = similarity.coerceIn(0f, 1f) * 441f
+    val feather = (blend.coerceIn(0f, 1f) * 120f).coerceAtLeast(1f)
+    val bitmap = source.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    for (i in pixels.indices) {
+        val p = pixels[i]
+        val dr = android.graphics.Color.red(p) - tr
+        val dg = android.graphics.Color.green(p) - tg
+        val db = android.graphics.Color.blue(p) - tb
+        val distance = kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+        val t = ((distance - (threshold - feather)) / (2f * feather)).coerceIn(0f, 1f)
+        val smooth = t * t * (3f - 2f * t)
+        val alpha = (android.graphics.Color.alpha(p) * (1f - smooth)).toInt().coerceIn(0, 255)
+        pixels[i] = android.graphics.Color.argb(alpha, android.graphics.Color.red(p), android.graphics.Color.green(p), android.graphics.Color.blue(p))
+    }
+    bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    return bitmap
 }
 
 private fun parseStudioSubtitles(raw: String): List<StudioCue> {
