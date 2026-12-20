@@ -183,7 +183,7 @@ class FfmpegExportEngine(private val context: Context) {
                         }
                         subtitleFile = File(context.cacheDir, "musa_subtitles_" + System.nanoTime() + "." + subtitleExtension)
                         subtitleFile!!.writeText(adjustedSubtitleRaw, Charsets.UTF_8)
-                        val color = if (options.subtitleColor == "أصفر") "&H0000FFFF" else "&H00FFFFFF"
+                        val color = when (options.subtitleColor) { "أصفر" -> "&H0000FFFF"; "سماوي" -> "&H00FFFF00"; "أخضر" -> "&H0000FF00"; "أحمر" -> "&H000000FF"; "أزرق" -> "&H00FF0000"; else -> "&H00FFFFFF" }
                         val bgAlpha = (255 - (options.subtitleBackgroundOpacity.coerceIn(0f, 1f) * 255f).toInt()).coerceIn(0,255)
                         val backColor = "&H" + "%02X".format(java.util.Locale.US, bgAlpha) + "000000"
                         val borderStyle = if (options.subtitleBackground) 3 else 1
