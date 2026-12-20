@@ -168,6 +168,8 @@ fun MusaStudioV2App() {
             subtitleColor = data.optString("subtitleColor", "أبيض")
             trimStart = data.optLong("trimStart", 0L)
             trimEnd = data.optLong("trimEnd", 0L)
+            positionMs = data.optLong("positionMs", 0L)
+            durationMs = data.optLong("durationMs", 0L)
             aspect = data.optString("aspect", "أصلي")
             previewZoom = data.optDouble("previewZoom", 1.0).toFloat()
             previewOffsetX = data.optDouble("previewOffsetX", 0.0).toFloat()
@@ -195,6 +197,66 @@ fun MusaStudioV2App() {
         }.onFailure { status = "تعذر استعادة بعض إعدادات المشروع: " + it.message }
     }
 
+    fun saveProjectNow() {
+        if (projectName.isBlank()) {
+            status = "اكتب اسم المشروع أولاً."
+            return
+        }
+        val data = JSONObject()
+            .put("videoUri", videoUri?.toString())
+            .put("subtitleUri", subtitleUri?.toString())
+            .put("fontUri", fontUri?.toString())
+            .put("logoUri", logoUri?.toString())
+            .put("musicUri", musicUri?.toString())
+            .put("musicVolume", musicVolume)
+            .put("overlayVideoUri", overlayVideoUri?.toString())
+            .put("overlayScale", overlayScale)
+            .put("overlayOpacity", overlayOpacity)
+            .put("overlayOffsetX", overlayOffsetX)
+            .put("overlayOffsetY", overlayOffsetY)
+            .put("subtitleText", subtitleText)
+            .put("subtitleSize", subtitleSize)
+            .put("subtitleColor", subtitleColor)
+            .put("trimStart", trimStart)
+            .put("trimEnd", trimEnd)
+            .put("positionMs", positionMs)
+            .put("durationMs", durationMs)
+            .put("aspect", aspect)
+            .put("previewZoom", previewZoom)
+            .put("previewOffsetX", previewOffsetX)
+            .put("previewOffsetY", previewOffsetY)
+            .put("logoScale", logoScale)
+            .put("logoOpacity", logoOpacity)
+            .put("logoOffsetX", logoOffsetX)
+            .put("logoOffsetY", logoOffsetY)
+            .put("audioVolume", audioVolume)
+            .put("brightness", brightness)
+            .put("contrast", contrast)
+            .put("saturation", saturation)
+            .put("blur", blur)
+            .put("sharpen", sharpen)
+            .put("sepia", sepia)
+            .put("playbackSpeed", playbackSpeed)
+            .put("fadeInMs", fadeInMs)
+            .put("fadeOutMs", fadeOutMs)
+            .put("logoRemoveBackground", logoRemoveBackground)
+            .put("logoBackgroundColor", logoBackgroundColor)
+            .put("logoSimilarity", logoSimilarity)
+            .put("logoBlend", logoBlend)
+            .put("splitPoints", splitPoints.joinToString(","))
+        val savedNames = (projectNames + projectName).distinct()
+        val ok = prefs.edit()
+            .putString("project_data_" + projectName, data.toString())
+            .putStringSet("projects", savedNames.toSet())
+            .commit()
+        if (ok) {
+            projectNames = savedNames
+            status = "تم حفظ المشروع وكل تعديلات المعاينة بنجاح."
+        } else {
+            status = "تعذر حفظ المشروع. حاول مرة أخرى."
+        }
+    }
+
     LaunchedEffect(
         projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, musicUri, musicVolume, overlayVideoUri, overlayScale, overlayOpacity, overlayOffsetX, overlayOffsetY, subtitleText, subtitleSize, subtitleColor,
         trimStart, trimEnd, aspect, previewZoom, previewOffsetX, previewOffsetY,
@@ -202,28 +264,7 @@ fun MusaStudioV2App() {
         saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
         logoRemoveBackground, logoBackgroundColor, logoSimilarity, logoBlend, splitPoints
     ) {
-        if (inEditor) {
-            val data = JSONObject()
-                .put("videoUri", videoUri?.toString())
-                .put("subtitleUri", subtitleUri?.toString())
-                .put("fontUri", fontUri?.toString())
-                .put("logoUri", logoUri?.toString()).put("musicUri", musicUri?.toString()).put("musicVolume", musicVolume)
-                .put("overlayVideoUri", overlayVideoUri?.toString()).put("overlayScale", overlayScale).put("overlayOpacity", overlayOpacity)
-                .put("overlayOffsetX", overlayOffsetX).put("overlayOffsetY", overlayOffsetY)
-                .put("subtitleText", subtitleText).put("subtitleSize", subtitleSize).put("subtitleColor", subtitleColor)
-                .put("trimStart", trimStart).put("trimEnd", trimEnd)
-                .put("aspect", aspect)
-                .put("previewZoom", previewZoom).put("previewOffsetX", previewOffsetX).put("previewOffsetY", previewOffsetY)
-                .put("logoScale", logoScale).put("logoOpacity", logoOpacity).put("logoOffsetX", logoOffsetX).put("logoOffsetY", logoOffsetY)
-                .put("audioVolume", audioVolume)
-                .put("brightness", brightness).put("contrast", contrast).put("saturation", saturation)
-                .put("blur", blur).put("sharpen", sharpen).put("sepia", sepia)
-                .put("playbackSpeed", playbackSpeed).put("fadeInMs", fadeInMs).put("fadeOutMs", fadeOutMs)
-                .put("logoRemoveBackground", logoRemoveBackground).put("logoBackgroundColor", logoBackgroundColor)
-                .put("logoSimilarity", logoSimilarity).put("logoBlend", logoBlend)
-                .put("splitPoints", splitPoints.joinToString(","))
-            prefs.edit().putString("project_data_" + projectName, data.toString()).apply()
-        }
+        if (inEditor) saveProjectNow()
     }
 
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -363,7 +404,15 @@ fun MusaStudioV2App() {
                         Text("محرر الفيديو", fontSize = 11.sp, color = Color.LightGray)
                     } },
                     navigationIcon = { TextButton(onClick = { inEditor = false }) { Text("المشاريع") } },
-                    actions = { Button(onClick = { showExport = true }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("تصدير") } },
+                    actions = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = { saveProjectNow() },
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) { Text("حفظ") }
+                            Button(onClick = { saveProjectNow(); showExport = true }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("تصدير") }
+                        }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF080D19))
                 )
             }
