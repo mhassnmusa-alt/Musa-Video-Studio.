@@ -442,15 +442,13 @@ fun MusaStudioV2App() {
     val cues = remember(subtitleText) { parseStudioSubtitles(subtitleText) }
     val timelineCues = remember(cues, removeStartMs, removeEndMs) {
         if (removeEndMs <= removeStartMs) cues else {
-            val cutLength = removeEndMs - removeStartMs
             buildList {
                 cues.forEach { cue ->
                     when {
-                        cue.endMs <= removeStartMs -> add(cue)
-                        cue.startMs >= removeEndMs -> add(cue.copy(startMs = cue.startMs - cutLength, endMs = cue.endMs - cutLength))
+                        cue.endMs <= removeStartMs || cue.startMs >= removeEndMs -> add(cue)
                         else -> {
                             if (cue.startMs < removeStartMs) add(cue.copy(endMs = removeStartMs))
-                            if (cue.endMs > removeEndMs) add(cue.copy(startMs = removeStartMs, endMs = cue.endMs - cutLength))
+                            if (cue.endMs > removeEndMs) add(cue.copy(startMs = removeEndMs))
                         }
                     }
                 }
@@ -731,6 +729,13 @@ fun MusaStudioV2App() {
                             val timelineWidth = ((durationMs / 1000f) * 58f).coerceAtLeast(58f)
                             Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                                 Box(Modifier.width(timelineWidth.dp).height(42.dp).background(Color(0xFF101827), RoundedCornerShape(5.dp))) {
+                                    if (removeEndMs > removeStartMs) {
+                                        Box(
+                                            Modifier.offset(x = (removeStartMs / 1000f * 58f).dp)
+                                                .width(((removeEndMs - removeStartMs) / 1000f * 58f).coerceAtLeast(2f).dp)
+                                                .height(42.dp).background(Color.Red.copy(alpha = 0.22f))
+                                        )
+                                    }
                                     timelineCues.forEach { cue ->
                                         val left = (cue.startMs / 1000f * 58f).coerceIn(0f, timelineWidth)
                                         val cueWidth = ((cue.endMs - cue.startMs).coerceAtLeast(300L) / 1000f * 58f).coerceAtLeast(18f)
