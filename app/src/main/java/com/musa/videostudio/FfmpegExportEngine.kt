@@ -75,7 +75,6 @@ class FfmpegExportEngine(private val context: Context) {
                     ReturnCode.isSuccess(encoderProbe.returnCode) && encoderList.contains("libx264", true) -> "libx264"
                     else -> throw IllegalStateException("لم أجد مشفّر AV1 أو H.264 داخل مكتبة FFmpeg المضمّنة.")
                 }
-                val videoCodecArgs = if (videoEncoder == "libsvtav1") "-c:v libsvtav1 -preset 6 -crf $crf" else "-c:v libx264 -preset veryfast -crf $crf -pix_fmt yuv420p"
                 val filterProbe = FFmpegKit.execute("-hide_banner -filters")
                 val filterList = filterProbe.output.orEmpty()
                 if (!ReturnCode.isSuccess(filterProbe.returnCode)) throw IllegalStateException("تعذر فحص فلاتر FFmpeg.")
@@ -103,6 +102,7 @@ class FfmpegExportEngine(private val context: Context) {
                 val height = profile.height ?: customHeight
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
+                val videoCodecArgs = if (videoEncoder == "libsvtav1") "-c:v libsvtav1 -preset 6 -crf $crf" else "-c:v libx264 -preset veryfast -crf $crf -pix_fmt yuv420p"
                 val startMs = options.trimStartMs.coerceAtLeast(0L)
                 val endMs = if (options.trimEndMs <= 0L) (duration * 1000).toLong() else options.trimEndMs
                 val speedFactor = options.playbackSpeed.coerceIn(0.5f, 2f)
