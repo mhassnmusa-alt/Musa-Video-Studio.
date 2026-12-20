@@ -52,12 +52,28 @@ class FfmpegExportEngine(private val context: Context) {
     }
     private val running = AtomicBoolean(false)
 
+    private fun detectAv1Encoder(): String {
+        val session = FFmpegKit.execute("-hide_banner -encoders")
+        val output = session.output.orEmpty()
+        if (!ReturnCode.isSuccess(session.returnCode)) {
+            throw IllegalStateException("تعذر قراءة قائمة مشفرات FFmpeg: " + session.failStackTrace.orEmpty())
+        }
+        return when {
+            output.contains("libsvtav1", ignoreCase = true) -> "libsvtav1"
+            output.contains("libaom-av1", ignoreCase = true) -> "libaom-av1"
+            else -> throw IllegalStateException("لم أجد مشفّر AV1 في المكتبة المضمّنة. لم أغيّر الترميز إلى H.264.")
+        }
+    }
+
+    private fun av1CodecArgs(encoder: String, crf: Int): String = when (encoder) {
+        "libsvtav1" -> "-c:v libsvtav1 -preset 10 -crf $crf -pix_fmt yuv420p -threads 2"
+        else -> "-c:v libaom-av1 -cpu-used 8 -row-mt 0 -threads 1 -lag-in-frames 0 -auto-alt-ref 0 -crf $crf -b:v 0 -pix_fmt yuv420p"
+    }
+
     fun inspectEncoders(callback: (Boolean, String) -> Unit) {
         Thread {
-            val session = FFmpegKit.execute("-hide_banner -encoders")
-            val output = session.output.orEmpty()
-            val found = ReturnCode.isSuccess(session.returnCode) && output.contains("libaom-av1", true)
-            callback(found, if (found) "مشفّر AV1 (libaom-av1) متوفر" else "مشفّر AV1 غير متوفر في مكتبة FFmpeg المضمّنة.")
+            val result = runCatching { detectAv1Encoder() }
+            callback(result.isSuccess, result.getOrNull()?.let { "مشفّر AV1 متوفر: $it" } ?: (result.exceptionOrNull()?.message ?: "مشفّر AV1 غير متوفر."))
         }.start()
     }
 
@@ -73,12 +89,9 @@ class FfmpegExportEngine(private val context: Context) {
             try {
                 context.contentResolver.openInputStream(source)?.use { src -> input.outputStream().use { dst -> src.copyTo(dst) } }
                     ?: throw IllegalStateException("تعذر فتح الفيديو.")
-                val encoderProbe = FFmpegKit.execute("-hide_banner -encoders")
-                val encoderList = encoderProbe.output.orEmpty()
-                if (!ReturnCode.isSuccess(encoderProbe.returnCode) || !encoderList.contains("libaom-av1", true)) {
-                    throw IllegalStateException("مشفّر AV1 الحقيقي (libaom-av1) غير موجود في مكتبة FFmpeg المضمّنة. أوقفت التصدير بدلاً من التحويل الصامت إلى H.264.")
-                }
-                val videoEncoder = "libaom-av1"
+                if (!outputDir.exists() && !outputDir.mkdirs()) throw IllegalStateException("تعذر إنشاء مجلد حفظ الفيديو.")
+                if (!outputDir.canWrite()) throw IllegalStateException("لا يملك التطبيق صلاحية الكتابة إلى مجلد الفيديو.")
+                val videoEncoder = detectAv1Encoder()
                 val filterProbe = FFmpegKit.execute("-hide_banner -filters")
                 val filterList = filterProbe.output.orEmpty()
                 if (!ReturnCode.isSuccess(filterProbe.returnCode)) throw IllegalStateException("تعذر فحص فلاتر FFmpeg.")
@@ -105,7 +118,7 @@ class FfmpegExportEngine(private val context: Context) {
                 val height = profile.height ?: customHeight
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
-                val videoCodecArgs = "-c:v libaom-av1 -cpu-used 8 -row-mt 0 -threads 1 -lag-in-frames 0 -auto-alt-ref 0 -crf $crf -b:v 0"
+                val videoCodecArgs = av1CodecArgs(videoEncoder, crf)
                 val startMs = options.trimStartMs.coerceAtLeast(0L)
                 val endMs = if (options.trimEndMs <= 0L) (duration * 1000).toLong() else options.trimEndMs
                 val speedFactor = options.playbackSpeed.coerceIn(0.5f, 2f)
@@ -413,10 +426,8 @@ class FfmpegExportEngine(private val context: Context) {
             try {
                 context.contentResolver.openInputStream(source)?.use { src -> input.outputStream().use { dst -> src.copyTo(dst) } }
                     ?: throw IllegalStateException("تعذر فتح الفيديو.")
-                val encoderProbe = FFmpegKit.execute("-hide_banner -encoders")
-                if (!ReturnCode.isSuccess(encoderProbe.returnCode) || !encoderProbe.output.orEmpty().contains("libaom-av1", true)) {
-                    throw IllegalStateException("مشفّر AV1 الحقيقي (libaom-av1) غير موجود في المكتبة.")
-                }
+                if (!outputDir.exists() && !outputDir.mkdirs()) throw IllegalStateException("تعذر إنشاء مجلد حفظ المقاطع.")
+                val videoEncoder = detectAv1Encoder()
                 val probe = FFprobeKit.execute("-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 " + quote(input.path))
                 val duration = probe.output.orEmpty().trim().toDoubleOrNull()
                     ?: throw IllegalStateException("تعذرت قراءة مدة الفيديو.")
@@ -437,8 +448,8 @@ class FfmpegExportEngine(private val context: Context) {
                     val output = File(outputDir, "video_M_segment_" + (index + 1) + "_" + System.currentTimeMillis() + ".mp4")
                     val command = "-y -ss " + seconds(start) + " -i " + quote(input.path) +
                         " -t " + seconds(length) + " -vf scale=-2:" + height +
-                        ":flags=lanczos -c:v libaom-av1 -cpu-used 8 -row-mt 1 -threads 2 -crf " + crf +
-                        " -b:v 0 -c:a aac -b:a 48k -movflags +faststart " + quote(output.path)
+                        ":flags=lanczos " + av1CodecArgs(videoEncoder, crf) +
+                        " -c:a aac -b:a 48k -movflags +faststart " + quote(output.path)
                     FFmpegKit.executeAsync(command, { session ->
                         val commandOk = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0L
                         val codec = if (commandOk) FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}").output.orEmpty().trim() else ""
@@ -507,7 +518,7 @@ class FfmpegExportEngine(private val context: Context) {
             }
             val start = segmentDuration * index
             val length = if (index == parts - 1) duration - start else segmentDuration
-            val codecArgs = "-c:v libaom-av1 -cpu-used 8 -row-mt 0 -threads 1 -lag-in-frames 0 -auto-alt-ref 0 -crf $crf -b:v 0"
+            val codecArgs = av1CodecArgs(videoEncoder, crf)
             val command = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos $codecArgs -c:a aac -b:a 48k -avoid_negative_ts make_zero ${quote(partFiles[index].path)}"
             FFmpegKit.executeAsync(command, { session ->
                 val commandOk = ReturnCode.isSuccess(session.returnCode) && partFiles[index].exists() && partFiles[index].length() > 0L
