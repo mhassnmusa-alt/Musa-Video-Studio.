@@ -527,7 +527,14 @@ fun MusaStudioV2App() {
                     } else {
                         AndroidView(
                             modifier = Modifier.fillMaxSize()
-                                .graphicsLayer(scaleX = previewZoom, scaleY = previewZoom, translationX = previewOffsetX, translationY = previewOffsetY)
+                                .graphicsLayer {
+                                    val cropW = cropWidth.coerceIn(0.1f, 1f)
+                                    val cropH = cropHeight.coerceIn(0.1f, 1f)
+                                    scaleX = previewZoom / cropW
+                                    scaleY = previewZoom / cropH
+                                    translationX = (0.5f - (cropLeft.coerceIn(0f, 1f - cropW) + cropW / 2f)) * size.width / cropW + previewOffsetX
+                                    translationY = (0.5f - (cropTop.coerceIn(0f, 1f - cropH) + cropH / 2f)) * size.height / cropH + previewOffsetY
+                                }
                                 .pointerInput(Unit) {
                                     detectTransformGestures { _, pan, zoomChange, _ ->
                                         previewZoom = (previewZoom * zoomChange).coerceIn(1f, 2.5f)
@@ -546,14 +553,20 @@ fun MusaStudioV2App() {
                                 update = { it.player = overlayPlayer }
                             )
                         }
-                        if (showFrameGuides) BoxWithConstraints(Modifier.fillMaxSize()) {
-                            if (cropTop > 0f) Box(Modifier.fillMaxWidth().height(maxHeight * cropTop).background(Color.Black.copy(alpha = 0.38f)))
-                            if (cropTop + cropHeight < 1f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(maxHeight * (1f - cropTop - cropHeight)).background(Color.Black.copy(alpha = 0.38f)))
-                            if (cropLeft > 0f) Box(Modifier.offset(y = maxHeight * cropTop).width(maxWidth * cropLeft).height(maxHeight * cropHeight).background(Color.Black.copy(alpha = 0.38f)))
-                            if (cropLeft + cropWidth < 1f) Box(Modifier.align(Alignment.TopEnd).offset(y = maxHeight * cropTop).width(maxWidth * (1f - cropLeft - cropWidth)).height(maxHeight * cropHeight).background(Color.Black.copy(alpha = 0.38f)))
-                            Box(Modifier.offset(x = maxWidth * cropLeft, y = maxHeight * cropTop)
-                                .size(width = maxWidth * cropWidth, height = maxHeight * cropHeight)
-                                .border(2.dp, if (cropWidth < 0.999f || cropHeight < 0.999f || cropLeft > 0f || cropTop > 0f) Color.Yellow else Color.White.copy(alpha = 0.65f), RoundedCornerShape(2.dp)))
+                        if (showFrameGuides) {
+                            val cropActive = cropLeft > 0f || cropTop > 0f || cropWidth < 0.999f || cropHeight < 0.999f
+                            Box(Modifier.fillMaxSize().border(
+                                2.dp,
+                                if (cropActive) Color.Yellow else Color(0xFF22D3EE),
+                                RoundedCornerShape(2.dp)
+                            ), contentAlignment = Alignment.TopCenter) {
+                                if (cropActive) Text(
+                                    "معاينة الجزء المحتفظ به",
+                                    color = Color.Yellow,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                         IconButton(onClick = { fullscreenPreview = true }, modifier = Modifier.align(Alignment.TopEnd)) { Text("⛶", color = Color.White, fontSize = 25.sp) }
                         if (!activeCue?.text.isNullOrBlank()) {
@@ -1215,8 +1228,22 @@ private fun makeColorKeyPreview(source: android.graphics.Bitmap, hex: String, si
         val distance = kotlin.math.sqrt(dr * dr + dg * dg + db * db)
         val t = ((distance - (threshold - feather)) / (2f * feather)).coerceIn(0f, 1f)
         val smooth = t * t * (3f - 2f * t)
-        val alpha = (android.graphics.Color.alpha(p) * (1f - smooth)).toInt().coerceIn(0, 255)
-        pixels[i] = android.graphics.Color.argb(alpha, android.graphics.Color.red(p), android.graphics.Color.green(p), android.graphics.Color.blue(p))
+        val matte = (1f - smooth).coerceIn(0f, 1f)
+        val alpha = (android.graphics.Color.alpha(p) * matte).toInt().coerceIn(0, 255)
+        val sourceR = android.graphics.Color.red(p).toFloat()
+        val sourceG = android.graphics.Color.green(p).toFloat()
+        val sourceB = android.graphics.Color.blue(p).toFloat()
+        val cleanR: Int
+        val cleanG: Int
+        val cleanB: Int
+        if (matte > 0.12f) {
+            cleanR = ((sourceR - tr * (1f - matte)) / matte).toInt().coerceIn(0, 255)
+            cleanG = ((sourceG - tg * (1f - matte)) / matte).toInt().coerceIn(0, 255)
+            cleanB = ((sourceB - tb * (1f - matte)) / matte).toInt().coerceIn(0, 255)
+        } else {
+            cleanR = sourceR.toInt(); cleanG = sourceG.toInt(); cleanB = sourceB.toInt()
+        }
+        pixels[i] = android.graphics.Color.argb(alpha, cleanR, cleanG, cleanB)
     }
     bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     return bitmap
