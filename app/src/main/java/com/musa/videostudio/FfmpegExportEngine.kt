@@ -54,15 +54,15 @@ class FfmpegExportEngine(private val context: Context) {
 
     private fun detectAv1Encoder(): String {
         val session = FFmpegKit.execute("-hide_banner -encoders")
-        val output = session.output.orEmpty()
-        if (!ReturnCode.isSuccess(session.returnCode)) {
-            throw IllegalStateException("تعذر قراءة قائمة مشفرات FFmpeg: " + session.failStackTrace.orEmpty())
+        val output = session.getOutput().orEmpty()
+        if (!ReturnCode.isSuccess(session.getReturnCode())) {
+            throw IllegalStateException("تعذر قراءة قائمة مشفرات FFmpeg: " + session.getFailStackTrace().orEmpty())
         }
         if (!output.contains("libsvtav1", ignoreCase = true)) {
             throw IllegalStateException("مشفّر SVT-AV1 (libsvtav1) غير موجود في مكتبة التطبيق. أوقف التصدير بدلاً من استخدام مشفّر مختلف.")
         }
         val probe = FFmpegKit.execute("-hide_banner -h encoder=libsvtav1")
-        if (!ReturnCode.isSuccess(probe.returnCode) || !probe.output.orEmpty().contains("preset", true)) {
+        if (!ReturnCode.isSuccess(probe.getReturnCode()) || !probe.getOutput().orEmpty().contains("preset", true)) {
             throw IllegalStateException("مشفّر SVT-AV1 موجود لكن تعذر تهيئة خياراته.")
         }
         return "libsvtav1"
@@ -96,8 +96,8 @@ class FfmpegExportEngine(private val context: Context) {
                 if (!outputDir.canWrite()) throw IllegalStateException("لا يملك التطبيق صلاحية الكتابة إلى مجلد الفيديو.")
                 val videoEncoder = detectAv1Encoder()
                 val filterProbe = FFmpegKit.execute("-hide_banner -filters")
-                val filterList = filterProbe.output.orEmpty()
-                if (!ReturnCode.isSuccess(filterProbe.returnCode)) throw IllegalStateException("تعذر فحص فلاتر FFmpeg.")
+                val filterList = filterProbe.getOutput().orEmpty()
+                if (!ReturnCode.isSuccess(filterProbe.getReturnCode())) throw IllegalStateException("تعذر فحص فلاتر FFmpeg.")
                 fun requireFilter(name: String, requested: Boolean) {
                     if (requested && !filterList.contains(name, true)) throw IllegalStateException("فلتر FFmpeg المطلوب غير متوفر: " + name)
                 }
@@ -107,12 +107,12 @@ class FfmpegExportEngine(private val context: Context) {
                 requireFilter("gblur", options.blur > 0f)
                 requireFilter("unsharp", options.sharpen > 0f)
                 val probe = FFprobeKit.execute("-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 ${quote(input.path)}")
-                val duration = probe.output.orEmpty().trim().toDoubleOrNull()
-                if (!ReturnCode.isSuccess(probe.returnCode) || duration == null || duration <= 0.0) throw IllegalStateException("تعذرت قراءة مدة الفيديو.")
+                val duration = probe.getOutput().orEmpty().trim().toDoubleOrNull()
+                if (!ReturnCode.isSuccess(probe.getReturnCode()) || duration == null || duration <= 0.0) throw IllegalStateException("تعذرت قراءة مدة الفيديو.")
                 val audioProbe = FFprobeKit.execute("-v error -select_streams a -show_entries stream=index -of csv=p=0 ${quote(input.path)}")
-                val hasOriginalAudio = ReturnCode.isSuccess(audioProbe.returnCode) && audioProbe.output.orEmpty().isNotBlank()
+                val hasOriginalAudio = ReturnCode.isSuccess(audioProbe.getReturnCode()) && audioProbe.getOutput().orEmpty().isNotBlank()
                 val dimensionsProbe = FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 ${quote(input.path)}")
-                val dimensions = dimensionsProbe.output.orEmpty().trim().split("x")
+                val dimensions = dimensionsProbe.getOutput().orEmpty().trim().split("x")
                 val sourceRatio = if (dimensions.size == 2) {
                     val sourceWidth = dimensions[0].toDoubleOrNull() ?: 16.0
                     val sourceHeight = dimensions[1].toDoubleOrNull() ?: 9.0
@@ -381,15 +381,15 @@ class FfmpegExportEngine(private val context: Context) {
                     FFmpegKit.executeAsync(cmd, { session ->
                         Thread {
                             try {
-                                val commandSucceeded = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0L
+                                val commandSucceeded = ReturnCode.isSuccess(session.getReturnCode()) && output.exists() && output.length() > 0L
                                 val encodedCodec = if (commandSucceeded) {
                                     FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}")
-                                        .output.orEmpty().trim().lowercase()
+                                        .getOutput().orEmpty().trim().lowercase()
                                 } else ""
                                 val ok = commandSucceeded && encodedCodec == "av1"
                                 val published = if (ok) publishToMovies(output) else false
                                 val message = when {
-                                    !commandSucceeded -> "فشل ترميز SVT-AV1: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))
+                                    !commandSucceeded -> "فشل ترميز SVT-AV1: " + (session.getFailStackTrace() ?: session.getOutput().orEmpty().takeLast(1600))
                                     !ok -> "رفضت اعتماد الملف لأن فحصه لم يؤكد أن ترميز الفيديو AV1. نتيجة الفحص: " + encodedCodec
                                     published -> "اكتمل ضغط SVT-AV1 وتم فحص ترميز الملف وحُفظ في Movies/MusaVideoStudio."
                                     else -> "اكتمل ضغط SVT-AV1 وتم فحصه داخل مساحة التطبيق، لكن تعذر نسخه إلى مجلد Movies."
@@ -432,7 +432,7 @@ class FfmpegExportEngine(private val context: Context) {
                 if (!outputDir.exists() && !outputDir.mkdirs()) throw IllegalStateException("تعذر إنشاء مجلد حفظ المقاطع.")
                 val videoEncoder = detectAv1Encoder()
                 val probe = FFprobeKit.execute("-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 " + quote(input.path))
-                val duration = probe.output.orEmpty().trim().toDoubleOrNull()
+                val duration = probe.getOutput().orEmpty().trim().toDoubleOrNull()
                     ?: throw IllegalStateException("تعذرت قراءة مدة الفيديو.")
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("إعدادات الدقة أو CRF غير صالحة.")
                 val totalMs = (duration * 1000).toLong()
@@ -454,13 +454,13 @@ class FfmpegExportEngine(private val context: Context) {
                         ":flags=lanczos " + av1CodecArgs(videoEncoder, crf) +
                         " -c:a aac -b:a 48k -movflags +faststart " + quote(output.path)
                     FFmpegKit.executeAsync(command, { session ->
-                        val commandOk = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0L
-                        val codec = if (commandOk) FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}").output.orEmpty().trim() else ""
+                        val commandOk = ReturnCode.isSuccess(session.getReturnCode()) && output.exists() && output.length() > 0L
+                        val codec = if (commandOk) FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}").getOutput().orEmpty().trim() else ""
                         val ok = commandOk && codec.equals("av1", ignoreCase = true)
                         if (!ok) {
                             output.delete()
                             input.delete(); created.forEach { it.delete() }; running.set(false)
-                            val reason = if (!commandOk) (session.failStackTrace ?: session.output.orEmpty().takeLast(900)) else "فحص الملف أعاد الترميز: " + codec
+                            val reason = if (!commandOk) (session.getFailStackTrace() ?: session.getOutput().orEmpty().takeLast(900)) else "فحص الملف أعاد الترميز: " + codec
                             complete(Result(false, created.lastOrNull(), "فشل التحقق من AV1 للمقطع " + (index + 1) + ": " + reason))
                         } else {
                             created.add(output)
@@ -499,10 +499,10 @@ class FfmpegExportEngine(private val context: Context) {
 
         fun verifyAndFinish(index: Int, session: com.arthenica.ffmpegkit.FFmpegSession) {
             Thread {
-                val commandOk = ReturnCode.isSuccess(session.returnCode) && partFiles[index].exists() && partFiles[index].length() > 0L
+                val commandOk = ReturnCode.isSuccess(session.getReturnCode()) && partFiles[index].exists() && partFiles[index].length() > 0L
                 val codec = if (commandOk) {
                     FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(partFiles[index].path)}")
-                        .output.orEmpty().trim()
+                        .getOutput().orEmpty().trim()
                 } else ""
                 val valid = commandOk && codec.equals("av1", ignoreCase = true)
                 var shouldMerge = false
@@ -511,7 +511,7 @@ class FfmpegExportEngine(private val context: Context) {
                     if (!valid && !failed.get()) {
                         failed.set(true)
                         failureMessage = if (!commandOk) {
-                            session.failStackTrace ?: session.output.orEmpty().takeLast(1600)
+                            session.getFailStackTrace() ?: session.getOutput().orEmpty().takeLast(1600)
                         } else "المقطع ${index + 1} لم ينتج AV1 (codec=$codec)."
                     }
                     if (valid) partProgress[index] = 1f
@@ -534,12 +534,12 @@ class FfmpegExportEngine(private val context: Context) {
                         { merged ->
                             Thread {
                                 try {
-                                    val mergedOk = ReturnCode.isSuccess(merged.returnCode) && output.exists() && output.length() > 0L
+                                    val mergedOk = ReturnCode.isSuccess(merged.getReturnCode()) && output.exists() && output.length() > 0L
                                     val probe = if (mergedOk) FFprobeKit.execute(
                                         "-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}"
                                     ) else null
-                                    val codec = probe?.output.orEmpty().trim()
-                                    val ok = mergedOk && ReturnCode.isSuccess(probe?.returnCode) && codec.equals("av1", true)
+                                    val codec = probe?.getOutput().orEmpty().trim()
+                                    val ok = mergedOk && ReturnCode.isSuccess(probe?.getReturnCode()) && codec.equals("av1", true)
                                     val published = if (ok) publishToMovies(output) else false
                                     partFiles.forEach { it.delete() }
                                     list.delete()
@@ -548,7 +548,7 @@ class FfmpegExportEngine(private val context: Context) {
                                     running.set(false)
                                     progress(if (ok) 1f else 0.90f)
                                     val message = when {
-                                        !mergedOk -> "فشل دمج المقاطع: ${merged.failStackTrace ?: merged.output.orEmpty().takeLast(1200)}"
+                                        !mergedOk -> "فشل دمج المقاطع: ${merged.getFailStackTrace() ?: merged.getOutput().orEmpty().takeLast(1200)}"
                                         !ok -> "فشل فحص ملف AV1 بعد الدمج: $codec"
                                         published -> "اكتمل الضغط المتوازي SVT-AV1، وتم دمج الأجزاء وفحص الفيديو النهائي وحفظه في Movies/MusaVideoStudio."
                                         else -> "اكتمل الضغط المتوازي SVT-AV1 وتم فحص الفيديو النهائي، لكن تعذر نسخه إلى Movies."
