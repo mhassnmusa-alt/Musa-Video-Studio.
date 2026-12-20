@@ -62,6 +62,7 @@ fun MusaStudioV2App() {
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var subtitleUri by remember { mutableStateOf<Uri?>(null) }
     var fontUri by remember { mutableStateOf<Uri?>(null) }
+    var fontFamily by remember { mutableStateOf("") }
     var logoUri by remember { mutableStateOf<Uri?>(null) }
     var subtitleText by remember { mutableStateOf("") }
     var subtitleSize by remember { mutableFloatStateOf(22f) }
@@ -142,6 +143,7 @@ fun MusaStudioV2App() {
     fun resetProject() {
         exoPlayer.clearMediaItems()
         videoUri = null; subtitleUri = null; fontUri = null; logoUri = null; musicUri = null; overlayVideoUri = null
+        fontFamily = ""
         subtitleText = ""; subtitleSize = 22f; subtitleColor = "أبيض"
         subtitleAlignment = 2; subtitleMarginV = 36; subtitleBackground = false
         subtitleBackgroundOpacity = 0.65f; subtitleOutline = 2f; subtitleBold = false; subtitleItalic = false
@@ -168,6 +170,7 @@ fun MusaStudioV2App() {
             }
             subtitleUri = data.optString("subtitleUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             fontUri = data.optString("fontUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            fontFamily = data.optString("fontFamily", "")
             logoUri = data.optString("logoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             musicUri = data.optString("musicUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             overlayVideoUri = data.optString("overlayVideoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
@@ -228,6 +231,7 @@ fun MusaStudioV2App() {
             .put("videoUri", videoUri?.toString())
             .put("subtitleUri", subtitleUri?.toString())
             .put("fontUri", fontUri?.toString())
+            .put("fontFamily", fontFamily)
             .put("logoUri", logoUri?.toString())
             .put("musicUri", musicUri?.toString())
             .put("musicVolume", musicVolume)
@@ -707,7 +711,9 @@ fun MusaStudioV2App() {
                             "الخطوط" -> {
                                 Button(onClick = { fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد ملف خط TTF / OTF") }
                                 Text(fontUri?.lastPathSegment ?: "لم يتم اختيار خط", color = Color.LightGray, fontSize = 11.sp)
-                                Text("يُستخدم ملف الخط المستورد في مرحلة حرق الترجمة بعد ربط مجلد الخطوط بمحرك FFmpeg.", fontSize = 10.sp, color = Color.LightGray)
+                                OutlinedTextField(fontFamily, { fontFamily = it }, modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("اسم عائلة الخط كما يظهر في ملف الخط") }, singleLine = true)
+                                Text("يُنسخ ملف TTF/OTF إلى مجلد الخطوط المؤقت ويُستخدم اسم العائلة الذي أدخلته عند حرق الترجمة.", fontSize = 10.sp, color = Color.LightGray)
                             }
                             "الشعار" -> {
                                 Button(onClick = { logoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد شعار / علامة مائية") }
@@ -974,6 +980,7 @@ fun MusaStudioV2App() {
                                 subtitleBold = subtitleBold,
                                 subtitleItalic = subtitleItalic,
                                 fontUri = fontUri,
+                                fontFamily = fontFamily,
                                 logoUri = logoUri,
                                 logoScale = logoScale,
                                 logoOpacity = logoOpacity,
