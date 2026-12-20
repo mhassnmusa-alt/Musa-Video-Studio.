@@ -2,11 +2,14 @@ package com.musa.videostudio
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -36,6 +39,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -124,6 +129,13 @@ fun MusaStudioV2App() {
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
     var fadeInMs by remember { mutableFloatStateOf(0f) }
     var fadeOutMs by remember { mutableFloatStateOf(0f) }
+    var showFrameGuides by remember { mutableStateOf(true) }
+    var cropLeft by remember { mutableFloatStateOf(0f) }
+    var cropTop by remember { mutableFloatStateOf(0f) }
+    var cropWidth by remember { mutableFloatStateOf(1f) }
+    var cropHeight by remember { mutableFloatStateOf(1f) }
+    var applyFontToAll by remember { mutableStateOf(false) }
+    var filmstripFrames by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
 
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
@@ -142,6 +154,25 @@ fun MusaStudioV2App() {
         }
     }
 
+    LaunchedEffect(videoUri, durationMs) {
+        val source = videoUri ?: return@LaunchedEffect
+        if (durationMs <= 0L) return@LaunchedEffect
+        val frames = withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, source)
+                (0 until 12).mapNotNull { index ->
+                    val at = (durationMs * index / 12L).coerceIn(0L, (durationMs - 1L).coerceAtLeast(0L)) * 1000L
+                    retriever.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { frame ->
+                        val scale = minOf(1f, 180f / maxOf(frame.width, frame.height).toFloat())
+                        if (scale < 1f) Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), true) else frame
+                    }
+                }
+            } catch (_: Exception) { emptyList() } finally { runCatching { retriever.release() } }
+        }
+        filmstripFrames = frames
+    }
+
     fun resetProject() {
         exoPlayer.clearMediaItems()
         videoUri = null; subtitleUri = null; fontUri = null; logoUri = null; musicUri = null; overlayVideoUri = null
@@ -157,6 +188,7 @@ fun MusaStudioV2App() {
         audioVolume = 1f; musicVolume = 0.7f; overlayScale = 0.35f; overlayOpacity = 0.85f; overlayOffsetX = 0f; overlayOffsetY = 0f
         brightness = 0f; contrast = 1f; saturation = 1f; blur = 0f; sharpen = 0f; sepia = false
         playbackSpeed = 1f; fadeInMs = 0f; fadeOutMs = 0f
+        showFrameGuides = true; cropLeft = 0f; cropTop = 0f; cropWidth = 1f; cropHeight = 1f; applyFontToAll = false
         status = "مشروع جديد — استورد فيديو للبدء."
     }
 
@@ -215,6 +247,12 @@ fun MusaStudioV2App() {
             playbackSpeed = data.optDouble("playbackSpeed", 1.0).toFloat()
             fadeInMs = data.optDouble("fadeInMs", 0.0).toFloat()
             fadeOutMs = data.optDouble("fadeOutMs", 0.0).toFloat()
+            showFrameGuides = data.optBoolean("showFrameGuides", true)
+            cropLeft = data.optDouble("cropLeft", 0.0).toFloat()
+            cropTop = data.optDouble("cropTop", 0.0).toFloat()
+            cropWidth = data.optDouble("cropWidth", 1.0).toFloat()
+            cropHeight = data.optDouble("cropHeight", 1.0).toFloat()
+            applyFontToAll = data.optBoolean("applyFontToAll", false)
             logoRemoveBackground = data.optBoolean("logoRemoveBackground", false)
             logoBackgroundColor = data.optString("logoBackgroundColor", "FFFFFF")
             logoSimilarity = data.optDouble("logoSimilarity", 0.18).toFloat()
@@ -276,6 +314,12 @@ fun MusaStudioV2App() {
             .put("playbackSpeed", playbackSpeed)
             .put("fadeInMs", fadeInMs)
             .put("fadeOutMs", fadeOutMs)
+            .put("showFrameGuides", showFrameGuides)
+            .put("cropLeft", cropLeft)
+            .put("cropTop", cropTop)
+            .put("cropWidth", cropWidth)
+            .put("cropHeight", cropHeight)
+            .put("applyFontToAll", applyFontToAll)
             .put("logoRemoveBackground", logoRemoveBackground)
             .put("logoBackgroundColor", logoBackgroundColor)
             .put("logoSimilarity", logoSimilarity)
@@ -333,7 +377,9 @@ fun MusaStudioV2App() {
     val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            logoUri = uri; status = "تم اختيار الشعار. ملفات PNG الشفافة تحتفظ بقنوات ألفا."
+            logoUri = uri
+            if (videoUri != null) { exoPlayer.seekTo(positionMs); exoPlayer.playWhenReady = false }
+            status = "تم اختيار الشعار. بقيت معاينة الفيديو على حالها؛ يمكنك تحريك الشعار ورؤية النتيجة مباشرة."
         }
     }
 
@@ -463,7 +509,7 @@ fun MusaStudioV2App() {
             }
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black, RoundedCornerShape(14.dp)).border(if (showFrameGuides) 2.dp else 1.dp, if (showFrameGuides) Color(0xFF22D3EE) else Color(0xFF334155), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
                     if (videoUri == null) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("معاينة الفيديو", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -492,6 +538,7 @@ fun MusaStudioV2App() {
                                 update = { it.player = overlayPlayer }
                             )
                         }
+                        if (showFrameGuides) Box(Modifier.fillMaxSize().padding(12.dp).border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
                         IconButton(onClick = { fullscreenPreview = true }, modifier = Modifier.align(Alignment.TopEnd)) { Text("⛶", color = Color.White, fontSize = 25.sp) }
                         if (!activeCue?.text.isNullOrBlank()) {
                             val cueAlignment = when {
@@ -572,12 +619,22 @@ fun MusaStudioV2App() {
                                 }
                             }
                         }
+                        if (filmstripFrames.isNotEmpty()) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                filmstripFrames.forEachIndexed { index, frame ->
+                                    Image(frame.asImageBitmap(), contentDescription = "لقطة ${index + 1}", modifier = Modifier.width(66.dp).height(42.dp).clickable {
+                                        val target = (durationMs * index / filmstripFrames.size).coerceIn(0L, durationMs)
+                                        positionMs = target; exoPlayer.seekTo(target)
+                                    })
+                                }
+                            }
+                        } else Text("سيظهر شريط لقطات الفيديو هنا بعد تحميله", color = Color.Gray, fontSize = 10.sp)
                         if (splitPoints.isNotEmpty()) Text("علامات التقسيم: " + splitPoints.joinToString { formatStudioTime(it) }, fontSize = 10.sp, color = Color(0xFF9AAEFF))
                     }
                 }
 
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("قص", "تحريك واقتصاص", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "طبقات", "المؤثرات", "انتقالات", "صوت").forEach { label ->
+                    listOf("قص", "تحريك واقتصاص", "اقتصاص الشاشة", "تقسيم", "نسبة الشاشة", "ترجمة", "الخطوط", "الشعار", "طبقات", "المؤثرات", "انتقالات", "صوت").forEach { label ->
                         FilterChip(selected = tool == label, onClick = { tool = label }, label = { Text(label) })
                     }
                 }
@@ -595,6 +652,22 @@ fun MusaStudioV2App() {
                                 Slider(value = previewOffsetY, onValueChange = { previewOffsetY = it }, valueRange = -700f..700f)
                                 OutlinedButton(onClick = { previewZoom = 1f; previewOffsetX = 0f; previewOffsetY = 0f }) { Text("إعادة ضبط التحريك والاقتصاص") }
                                 Text("سيُطبّق التكبير والإزاحة عند تصدير الفيديو.", color = Color(0xFF9AAEFF), fontSize = 10.sp)
+                            }
+                            "اقتصاص الشاشة" -> {
+                                Text("اقتصاص جزء محدد من شاشة الفيديو", fontWeight = FontWeight.Bold)
+                                Text("حدّد حدود الجزء الذي تريد الاحتفاظ به. سيُطبّق الاقتصاص عند التصدير.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("الحد الأيسر: ${(cropLeft * 100).toInt()}%")
+                                Slider(value = cropLeft, onValueChange = { cropLeft = it.coerceIn(0f, 0.8f); cropWidth = cropWidth.coerceAtMost(1f - cropLeft).coerceAtLeast(0.1f) }, valueRange = 0f..0.8f)
+                                Text("الحد العلوي: ${(cropTop * 100).toInt()}%")
+                                Slider(value = cropTop, onValueChange = { cropTop = it.coerceIn(0f, 0.8f); cropHeight = cropHeight.coerceAtMost(1f - cropTop).coerceAtLeast(0.1f) }, valueRange = 0f..0.8f)
+                                Text("عرض الجزء: ${(cropWidth * 100).toInt()}%")
+                                Slider(value = cropWidth, onValueChange = { cropWidth = it.coerceIn(0.1f, 1f - cropLeft) }, valueRange = 0.1f..(1f - cropLeft).coerceAtLeast(0.1f))
+                                Text("ارتفاع الجزء: ${(cropHeight * 100).toInt()}%")
+                                Slider(value = cropHeight, onValueChange = { cropHeight = it.coerceIn(0.1f, 1f - cropTop) }, valueRange = 0.1f..(1f - cropTop).coerceAtLeast(0.1f))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = { showFrameGuides = true; status = "أُظهر إطار المعاينة." }) { Text("إظهار إطار الفيديو") }
+                                    OutlinedButton(onClick = { cropLeft = 0f; cropTop = 0f; cropWidth = 1f; cropHeight = 1f }) { Text("إعادة ضبط الاقتصاص") }
+                                }
                             }
                             "قص" -> {
                                 Text("قص بداية ونهاية الفيديو", fontWeight = FontWeight.Bold)
@@ -653,8 +726,9 @@ fun MusaStudioV2App() {
                             }
                             "نسبة الشاشة" -> {
                                 Text("نسبة وأبعاد الإطار", fontWeight = FontWeight.Bold)
+                                Button(onClick = { showFrameGuides = !showFrameGuides }) { Text(if (showFrameGuides) "إخفاء إطار الفيديو" else "تحديد إطار الفيديو") }
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("أصلي", "16:9", "9:16", "1:1", "4:3", "21:9").forEach { r -> FilterChip(selected = aspect == r, onClick = { aspect = r }, label = { Text(r) }) }
+                                    listOf("أصلي", "16:9", "9:16", "1:1", "4:3", "21:9").forEach { r -> FilterChip(selected = aspect == r, onClick = { aspect = r; showFrameGuides = true }, label = { Text(r) }) }
                                 }
                             }
                             "ترجمة" -> {
@@ -736,7 +810,12 @@ fun MusaStudioV2App() {
                                 Text(fontUri?.lastPathSegment ?: "لم يتم اختيار خط", color = Color.LightGray, fontSize = 11.sp)
                                 OutlinedTextField(fontFamily, { fontFamily = it }, modifier = Modifier.fillMaxWidth(),
                                     label = { Text("اسم عائلة الخط كما يظهر في ملف الخط") }, singleLine = true)
-                                Text("يُنسخ ملف TTF/OTF إلى مجلد الخطوط المؤقت ويُستخدم اسم العائلة الذي أدخلته عند حرق الترجمة.", fontSize = 10.sp, color = Color.LightGray)
+                                Button(onClick = {
+                                    if (fontUri == null) status = "استورد ملف الخط أولاً."
+                                    else if (fontFamily.isBlank()) status = "اكتب اسم عائلة الخط كما يظهر داخل ملف الخط أولاً."
+                                    else { applyFontToAll = true; status = "تم تعيين الخط ليُطبّق على جميع أسطر الترجمة عند التصدير." }
+                                }, modifier = Modifier.fillMaxWidth()) { Text(if (applyFontToAll) "الخط مُطبّق على جميع الشروحات ✓" else "تطبيق الخط على كل الشروحات") }
+                                Text("يُطبّق محرك التصدير اسم الخط المختار على جميع أسطر ملف الترجمة.", fontSize = 10.sp, color = Color.LightGray)
                             }
                             "الشعار" -> {
                                 Button(onClick = { logoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد شعار / علامة مائية") }
@@ -751,10 +830,10 @@ fun MusaStudioV2App() {
                                 Text("الموضع الرأسي: ${logoOffsetY.toInt()}", fontSize = 11.sp)
                                 Slider(value = logoOffsetY, onValueChange = { logoOffsetY = it }, valueRange = -600f..600f)
                                 OutlinedButton(onClick = { logoScale = 1f; logoOffsetX = 0f; logoOffsetY = 0f }) { Text("إعادة ضبط الشعار") }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(checked = logoRemoveBackground, onCheckedChange = { logoRemoveBackground = it })
-                                    Text("إزالة خلفية بلون موحد من الشعار")
-                                }
+                                Button(onClick = {
+                                    if (logoUri == null) status = "اختر ملف الشعار أولاً."
+                                    else { logoRemoveBackground = !logoRemoveBackground; status = if (logoRemoveBackground) "تم تفعيل إزالة الخلفية ذات اللون الموحد. اضبط اللون والقوة والتنعيم." else "تم إيقاف إزالة خلفية الشعار." }
+                                }, modifier = Modifier.fillMaxWidth()) { Text(if (logoRemoveBackground) "إزالة الخلفية مفعّلة ✓" else "إزالة خلفية الشعار") }
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     listOf("FFFFFF" to "أبيض", "000000" to "أسود", "00FF00" to "أخضر", "0000FF" to "أزرق").forEach { (hex, title) ->
                                         FilterChip(selected = logoBackgroundColor == hex, onClick = { logoBackgroundColor = hex }, label = { Text(title) })
@@ -993,6 +1072,10 @@ fun MusaStudioV2App() {
                                 zoom = previewZoom,
                                 offsetX = previewOffsetX,
                                 offsetY = previewOffsetY,
+                                cropLeft = cropLeft,
+                                cropTop = cropTop,
+                                cropWidth = cropWidth,
+                                cropHeight = cropHeight,
                                 subtitleUri = subtitleUri,
                                 subtitleText = subtitleText,
                                 subtitleSize = subtitleSize.toInt(),
@@ -1009,6 +1092,7 @@ fun MusaStudioV2App() {
                                 subtitleItalic = subtitleItalic,
                                 fontUri = fontUri,
                                 fontFamily = fontFamily,
+                                applyFontToAll = applyFontToAll,
                                 logoUri = logoUri,
                                 logoScale = logoScale,
                                 logoOpacity = logoOpacity,
