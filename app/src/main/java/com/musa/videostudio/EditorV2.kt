@@ -821,22 +821,16 @@ fun MusaStudioV2App() {
                         )
                     }
                     if (!activeCue?.text.isNullOrBlank()) {
-                        val horizontal = when (subtitleAlignment % 3) {
-                            1 -> Alignment.CenterStart
-                            0 -> Alignment.CenterEnd
-                            else -> Alignment.Center
-                        }
-                        val vertical = when (subtitleAlignment) {
-                            in 7..9 -> Alignment.Top
-                            in 4..6 -> Alignment.CenterVertically
-                            else -> Alignment.Bottom
-                        }
                         val cueAlignment = when {
                             subtitleAlignment in 7..9 -> when (subtitleAlignment) { 7 -> Alignment.TopStart; 9 -> Alignment.TopEnd; else -> Alignment.TopCenter }
                             subtitleAlignment in 4..6 -> when (subtitleAlignment) { 4 -> Alignment.CenterStart; 6 -> Alignment.CenterEnd; else -> Alignment.Center }
                             else -> when (subtitleAlignment) { 1 -> Alignment.BottomStart; 3 -> Alignment.BottomEnd; else -> Alignment.BottomCenter }
                         }
-                        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp), contentAlignment = cueAlignment) {
+                        Box(Modifier.fillMaxSize().padding(
+                            start = 16.dp, end = 16.dp,
+                            top = if (subtitleAlignment in 7..9) subtitleMarginV.dp else 18.dp,
+                            bottom = if (subtitleAlignment in 1..3) subtitleMarginV.dp else 18.dp
+                        ), contentAlignment = cueAlignment) {
                             Text(activeCue!!.text,
                                 color = if (subtitleColor == "أصفر") Color.Yellow else Color.White,
                                 fontSize = subtitleSize.sp, textAlign = TextAlign.Center,
@@ -941,6 +935,9 @@ fun MusaStudioV2App() {
                                 subtitleColor = subtitleColor,
                                 subtitleAlignment = subtitleAlignment,
                                 subtitleMarginV = subtitleMarginV,
+                                subtitleOffsetX = subtitleOffsetX,
+                                subtitleOffsetY = subtitleOffsetY,
+                                subtitlePreviewWidthDp = context.resources.displayMetrics.widthPixels / context.resources.displayMetrics.density,
                                 subtitleBackground = subtitleBackground,
                                 subtitleBackgroundOpacity = subtitleBackgroundOpacity,
                                 subtitleOutline = subtitleOutline,
