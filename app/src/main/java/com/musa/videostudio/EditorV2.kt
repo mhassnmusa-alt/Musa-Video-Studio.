@@ -537,7 +537,7 @@ fun MusaStudioV2App() {
                         }
                     }
                 }
-                item { Text("الإصدار 0.7.0 • محرر فيديو", color = Color.Gray, fontSize = 11.sp) }
+                item { Text("الإصدار 0.8.0 • محرر فيديو", color = Color.Gray, fontSize = 11.sp) }
             }
         }
     } else {
@@ -1306,7 +1306,7 @@ fun MusaStudioV2App() {
         AlertDialog(
             onDismissRequest = { showSettings = false },
             title = { Text("إعدادات البرنامج") },
-            text = { Text("video M\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.7.0") },
+            text = { Text("video M\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.8.0") },
             confirmButton = { TextButton(onClick = { showSettings = false }) { Text("تم") } }
         )
     }
