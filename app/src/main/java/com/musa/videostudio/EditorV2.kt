@@ -101,7 +101,7 @@ fun MusaStudioV2App() {
     var splitPoints by remember { mutableStateOf(listOf<Long>()) }
     var showExport by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var selectedPreset by remember { mutableStateOf(studioPresets.first()) }
+    var selectedPreset by remember { mutableStateOf(studioPresets[1]) }
     var customHeight by remember { mutableStateOf("1080") }
     var customCrf by remember { mutableStateOf("36") }
     var exportProgress by remember { mutableFloatStateOf(0f) }
