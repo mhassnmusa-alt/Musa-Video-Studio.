@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,6 +66,15 @@ fun MusaStudioV2App() {
     var subtitleText by remember { mutableStateOf("") }
     var subtitleSize by remember { mutableFloatStateOf(22f) }
     var subtitleColor by remember { mutableStateOf("أبيض") }
+    var subtitleAlignment by remember { mutableIntStateOf(2) }
+    var subtitleMarginV by remember { mutableIntStateOf(36) }
+    var subtitleBackground by remember { mutableStateOf(false) }
+    var subtitleBackgroundOpacity by remember { mutableFloatStateOf(0.65f) }
+    var subtitleOutline by remember { mutableFloatStateOf(2f) }
+    var subtitleBold by remember { mutableStateOf(false) }
+    var subtitleItalic by remember { mutableStateOf(false) }
+    var subtitleOffsetX by remember { mutableFloatStateOf(0f) }
+    var subtitleOffsetY by remember { mutableFloatStateOf(0f) }
     var aspect by remember { mutableStateOf("أصلي") }
     var tool by remember { mutableStateOf("قص") }
     var status by remember { mutableStateOf("أنشئ مشروعاً ثم استورد فيديو للبدء") }
@@ -133,6 +143,9 @@ fun MusaStudioV2App() {
         exoPlayer.clearMediaItems()
         videoUri = null; subtitleUri = null; fontUri = null; logoUri = null; musicUri = null; overlayVideoUri = null
         subtitleText = ""; subtitleSize = 22f; subtitleColor = "أبيض"
+        subtitleAlignment = 2; subtitleMarginV = 36; subtitleBackground = false
+        subtitleBackgroundOpacity = 0.65f; subtitleOutline = 2f; subtitleBold = false; subtitleItalic = false
+        subtitleOffsetX = 0f; subtitleOffsetY = 0f
         durationMs = 0L; positionMs = 0L; trimStart = 0L; trimEnd = 0L; splitPoints = emptyList()
         aspect = "أصلي"; previewZoom = 1f; previewOffsetX = 0f; previewOffsetY = 0f
         logoScale = 1f; logoOpacity = 1f; logoOffsetX = 0f; logoOffsetY = 0f; logoRemoveBackground = false
@@ -166,6 +179,15 @@ fun MusaStudioV2App() {
             subtitleText = data.optString("subtitleText", "")
             subtitleSize = data.optDouble("subtitleSize", 22.0).toFloat()
             subtitleColor = data.optString("subtitleColor", "أبيض")
+            subtitleAlignment = data.optInt("subtitleAlignment", 2)
+            subtitleMarginV = data.optInt("subtitleMarginV", 36)
+            subtitleBackground = data.optBoolean("subtitleBackground", false)
+            subtitleBackgroundOpacity = data.optDouble("subtitleBackgroundOpacity", 0.65).toFloat()
+            subtitleOutline = data.optDouble("subtitleOutline", 2.0).toFloat()
+            subtitleBold = data.optBoolean("subtitleBold", false)
+            subtitleItalic = data.optBoolean("subtitleItalic", false)
+            subtitleOffsetX = data.optDouble("subtitleOffsetX", 0.0).toFloat()
+            subtitleOffsetY = data.optDouble("subtitleOffsetY", 0.0).toFloat()
             trimStart = data.optLong("trimStart", 0L)
             trimEnd = data.optLong("trimEnd", 0L)
             positionMs = data.optLong("positionMs", 0L)
@@ -217,6 +239,15 @@ fun MusaStudioV2App() {
             .put("subtitleText", subtitleText)
             .put("subtitleSize", subtitleSize)
             .put("subtitleColor", subtitleColor)
+            .put("subtitleAlignment", subtitleAlignment)
+            .put("subtitleMarginV", subtitleMarginV)
+            .put("subtitleBackground", subtitleBackground)
+            .put("subtitleBackgroundOpacity", subtitleBackgroundOpacity)
+            .put("subtitleOutline", subtitleOutline)
+            .put("subtitleBold", subtitleBold)
+            .put("subtitleItalic", subtitleItalic)
+            .put("subtitleOffsetX", subtitleOffsetX)
+            .put("subtitleOffsetY", subtitleOffsetY)
             .put("trimStart", trimStart)
             .put("trimEnd", trimEnd)
             .put("positionMs", positionMs)
@@ -599,6 +630,48 @@ fun MusaStudioV2App() {
                                     FilterChip(selected = subtitleColor == "أبيض", onClick = { subtitleColor = "أبيض" }, label = { Text("أبيض") })
                                     FilterChip(selected = subtitleColor == "أصفر", onClick = { subtitleColor = "أصفر" }, label = { Text("أصفر") })
                                 }
+                                Text("موضع الترجمة أفقياً", fontSize = 11.sp)
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf(1 to "يسار", 2 to "وسط", 3 to "يمين").forEach { (v, label) ->
+                                        FilterChip(selected = subtitleAlignment == v, onClick = { subtitleAlignment = v }, label = { Text(label) })
+                                    }
+                                }
+                                Text("موضع الترجمة رأسياً", fontSize = 11.sp)
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf(1 to "أسفل", 4 to "وسط", 7 to "أعلى").forEach { (v, label) ->
+                                        FilterChip(selected = subtitleAlignment in v..(v + 2), onClick = {
+                                            subtitleAlignment = v + when (subtitleAlignment % 3) { 1 -> 0; 0 -> 1; else -> 2 }
+                                        }, label = { Text(label) })
+                                    }
+                                }
+                                Text("الهامش الرأسي: $subtitleMarginV", fontSize = 11.sp)
+                                Slider(value = subtitleMarginV.toFloat(), onValueChange = { subtitleMarginV = it.toInt() }, valueRange = 0f..300f)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = subtitleBackground, onCheckedChange = { subtitleBackground = it })
+                                    Text("إظهار خلفية الترجمة")
+                                }
+                                if (subtitleBackground) {
+                                    Text("شفافية الخلفية: ${(subtitleBackgroundOpacity * 100).toInt()}%", fontSize = 11.sp)
+                                    Slider(value = subtitleBackgroundOpacity, onValueChange = { subtitleBackgroundOpacity = it }, valueRange = 0.1f..1f)
+                                }
+                                Text("حد النص الأسود: ${subtitleOutline.toInt()}", fontSize = 11.sp)
+                                Slider(value = subtitleOutline, onValueChange = { subtitleOutline = it }, valueRange = 0f..8f)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = subtitleBold, onCheckedChange = { subtitleBold = it })
+                                    Text("عريض")
+                                    Spacer(Modifier.width(14.dp))
+                                    Checkbox(checked = subtitleItalic, onCheckedChange = { subtitleItalic = it })
+                                    Text("مائل")
+                                }
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf("افتراضي" to Triple(false, false, 2f), "أنمي" to Triple(false, false, 3f),
+                                        "عريض" to Triple(true, false, 3f), "سينمائي" to Triple(false, true, 1f)).forEach { (name, style) ->
+                                        FilterChip(selected = subtitleBold == style.first && subtitleItalic == style.second && subtitleOutline == style.third,
+                                            onClick = { subtitleBold = style.first; subtitleItalic = style.second; subtitleOutline = style.third },
+                                            label = { Text(name) })
+                                    }
+                                }
+                                Text("اسحب الترجمة مباشرة فوق المعاينة لتحريكها. إعدادات الموضع والنمط تُحرق في الفيديو عند التصدير.", color = Color.LightGray, fontSize = 10.sp)
                                 Text("عدد المقاطع المقروءة: ${cues.size}", color = Color.LightGray, fontSize = 10.sp)
                             }
                             "الخطوط" -> {
@@ -733,13 +806,6 @@ fun MusaStudioV2App() {
                             .background(Color(0xAA080D19), RoundedCornerShape(12.dp)).padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (!activeCue?.text.isNullOrBlank()) {
-                            Surface(color = Color(0x99000000), shape = RoundedCornerShape(5.dp)) {
-                                Text(activeCue!!.text, color = if (subtitleColor == "أصفر") Color.Yellow else Color.White,
-                                    fontSize = subtitleSize.sp, textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
-                            }
-                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(formatStudioTime(positionMs), color = Color.White, fontSize = 11.sp)
                             Button(onClick = {
@@ -753,6 +819,43 @@ fun MusaStudioV2App() {
                             onValueChange = { value -> positionMs = value.toLong(); exoPlayer.seekTo(positionMs) },
                             valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat()
                         )
+                    }
+                    if (!activeCue?.text.isNullOrBlank()) {
+                        val horizontal = when (subtitleAlignment % 3) {
+                            1 -> Alignment.CenterStart
+                            0 -> Alignment.CenterEnd
+                            else -> Alignment.Center
+                        }
+                        val vertical = when (subtitleAlignment) {
+                            in 7..9 -> Alignment.Top
+                            in 4..6 -> Alignment.CenterVertically
+                            else -> Alignment.Bottom
+                        }
+                        val cueAlignment = when {
+                            subtitleAlignment in 7..9 -> when (subtitleAlignment) { 7 -> Alignment.TopStart; 9 -> Alignment.TopEnd; else -> Alignment.TopCenter }
+                            subtitleAlignment in 4..6 -> when (subtitleAlignment) { 4 -> Alignment.CenterStart; 6 -> Alignment.CenterEnd; else -> Alignment.Center }
+                            else -> when (subtitleAlignment) { 1 -> Alignment.BottomStart; 3 -> Alignment.BottomEnd; else -> Alignment.BottomCenter }
+                        }
+                        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp), contentAlignment = cueAlignment) {
+                            Text(activeCue!!.text,
+                                color = if (subtitleColor == "أصفر") Color.Yellow else Color.White,
+                                fontSize = subtitleSize.sp, textAlign = TextAlign.Center,
+                                fontWeight = if (subtitleBold) FontWeight.Bold else FontWeight.Normal,
+                                fontStyle = if (subtitleItalic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                                modifier = Modifier
+                                    .offset(x = subtitleOffsetX.dp, y = subtitleOffsetY.dp)
+                                    .background(if (subtitleBackground) Color.Black.copy(alpha = subtitleBackgroundOpacity) else Color.Transparent, RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .pointerInput(Unit) {
+                                        detectDragGestures { change, drag ->
+                                            change.consume()
+                                            val density = context.resources.displayMetrics.density
+                                            subtitleOffsetX = (subtitleOffsetX + drag.x / density).coerceIn(-500f, 500f)
+                                            subtitleOffsetY = (subtitleOffsetY + drag.y / density).coerceIn(-900f, 900f)
+                                        }
+                                    }
+                            )
+                        }
                     }
                     logoBitmap?.let { bitmap ->
                         Image(
@@ -836,6 +939,13 @@ fun MusaStudioV2App() {
                                 subtitleText = subtitleText,
                                 subtitleSize = subtitleSize.toInt(),
                                 subtitleColor = subtitleColor,
+                                subtitleAlignment = subtitleAlignment,
+                                subtitleMarginV = subtitleMarginV,
+                                subtitleBackground = subtitleBackground,
+                                subtitleBackgroundOpacity = subtitleBackgroundOpacity,
+                                subtitleOutline = subtitleOutline,
+                                subtitleBold = subtitleBold,
+                                subtitleItalic = subtitleItalic,
                                 fontUri = fontUri,
                                 logoUri = logoUri,
                                 logoScale = logoScale,
