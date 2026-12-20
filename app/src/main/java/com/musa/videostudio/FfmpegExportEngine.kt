@@ -111,7 +111,7 @@ class FfmpegExportEngine(private val context: Context) {
                     throw IllegalArgumentException("الضغط المتوازي لا يدعم التعديلات المركبة حالياً. اختر تصديراً عادياً لتطبيقها.")
                 }
                 if (profile.parallelParts > 1) {
-                    runParallel(input, output, height, crf, duration, profile.parallelParts, progress, complete)
+                    runParallel(input, output, height, crf, duration, profile.parallelParts, videoEncoder, progress, complete)
                 } else {
                     val filters = mutableListOf<String>()
                     val ratio = when (options.aspect) {
@@ -396,7 +396,7 @@ class FfmpegExportEngine(private val context: Context) {
         }.start()
     }
 
-    private fun runParallel(input: File, output: File, height: Int, crf: Int, duration: Double, parts: Int,
+    private fun runParallel(input: File, output: File, height: Int, crf: Int, duration: Double, parts: Int, videoEncoder: String,
                             progress: (Float) -> Unit, complete: (Result) -> Unit) {
         if (parts !in 2..3) throw IllegalArgumentException("عدد الأجزاء المدعوم 2 أو 3.")
         val partFiles = (0 until parts).map { File(output.parentFile, output.nameWithoutExtension + "_part$it.mp4") }
@@ -407,7 +407,8 @@ class FfmpegExportEngine(private val context: Context) {
         for (i in 0 until parts) {
             val start = segmentDuration * i
             val length = if (i == parts - 1) duration - start else segmentDuration
-            val cmd = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos -c:v libsvtav1 -preset 6 -crf $crf -c:a aac -b:a 48k -avoid_negative_ts make_zero ${quote(partFiles[i].path)}"
+            val codec = if (videoEncoder == "libsvtav1") "-c:v libsvtav1 -preset 6 -crf $crf" else "-c:v libx264 -preset veryfast -crf $crf -pix_fmt yuv420p"
+            val cmd = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos $codec -c:a aac -b:a 48k -avoid_negative_ts make_zero ${quote(partFiles[i].path)}"
             FFmpegKit.executeAsync(cmd, { session ->
                 if (!ReturnCode.isSuccess(session.returnCode) || !partFiles[i].exists() || partFiles[i].length() == 0L) failed.set(true)
                 progressValues[i] = 1f
