@@ -1,4 +1,4 @@
-name: Android APK Build
+name: Android SVT-AV1 Build and Export Test
 on:
   push:
     branches: [main, video-m-editor-phase1]
@@ -7,24 +7,70 @@ permissions:
   contents: read
   actions: read
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
-      - name: Checkout
+      - name: Checkout video M
         uses: actions/checkout@v4
+
+      - name: Set up Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            accept-flake-config = true
+
+      - name: Build FFmpegKitNext with SVT-AV1 for Android
+        shell: bash
+        run: |
+          git clone --depth 1 --branch v9.0.2 https://github.com/arthenica/ffmpeg-kit-next.git ffmpeg-kit-next
+          cd ffmpeg-kit-next
+          ./nix-android.sh -p android-r27d \
+            --enable-lib-libsvtav1 \
+            --disable-arch-arm-v7a \
+            --disable-arch-arm-v7a-neon \
+            --disable-arch-x86
+          AAR_PATH="$(find prebuilt -type f -path '*/com/arthenica/ffmpeg-kit-next/9.0.2/ffmpeg-kit-next-9.0.2.aar' -print -quit)"
+          test -n "$AAR_PATH"
+          MAVEN_ROOT="${AAR_PATH%/com/arthenica/ffmpeg-kit-next/9.0.2/ffmpeg-kit-next-9.0.2.aar}"
+          mkdir -p "$GITHUB_WORKSPACE/local-maven"
+          cp -R "$MAVEN_ROOT/." "$GITHUB_WORKSPACE/local-maven/"
+          unzip -l "$AAR_PATH" | grep -E 'jni/(arm64-v8a|x86_64)/.*\.so'
+          test -d "$GITHUB_WORKSPACE/local-maven/com/arthenica/ffmpeg-kit-next/9.0.2"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+
+      - name: Run real SVT-AV1 export tests on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 4096
+          disk-size: 8192
+          script: gradle --no-daemon --refresh-dependencies connectedDebugAndroidTest
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: video-M-debug
+          name: video-M-svt-av1-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Android instrumentation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-M-export-test-results
+          path: app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn
           retention-days: 14
