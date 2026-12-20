@@ -503,7 +503,7 @@ fun MusaStudioV2App() {
                                 bottom = if (subtitleAlignment in 1..3) subtitleMarginV.dp else 12.dp
                             ), contentAlignment = cueAlignment) {
                                 Text(activeCue!!.text,
-                                    color = if (subtitleColor == "أصفر") Color.Yellow else Color.White,
+                                    color = when (subtitleColor) { "أصفر" -> Color.Yellow; "سماوي" -> Color.Cyan; "أخضر" -> Color.Green; "أحمر" -> Color.Red; "أزرق" -> Color.Blue; else -> Color.White },
                                     fontSize = subtitleSize.sp, textAlign = TextAlign.Center,
                                     fontWeight = if (subtitleBold) FontWeight.Bold else FontWeight.Normal,
                                     fontStyle = if (subtitleItalic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
@@ -660,9 +660,10 @@ fun MusaStudioV2App() {
                                 OutlinedTextField(subtitleText, { subtitleText = it }, modifier = Modifier.fillMaxWidth().height(110.dp), label = { Text("نص الترجمة (SRT / VTT / ASS كنص)") })
                                 Text("الحجم: ${subtitleSize.toInt()}", fontSize = 11.sp)
                                 Slider(value = subtitleSize, onValueChange = { subtitleSize = it }, valueRange = 12f..48f)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(selected = subtitleColor == "أبيض", onClick = { subtitleColor = "أبيض" }, label = { Text("أبيض") })
-                                    FilterChip(selected = subtitleColor == "أصفر", onClick = { subtitleColor = "أصفر" }, label = { Text("أصفر") })
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf("أبيض", "أصفر", "سماوي", "أخضر", "أحمر", "أزرق").forEach { colorName ->
+                                        FilterChip(selected = subtitleColor == colorName, onClick = { subtitleColor = colorName }, label = { Text(colorName) })
+                                    }
                                 }
                                 Text("موضع الترجمة أفقياً", fontSize = 11.sp)
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -868,7 +869,7 @@ fun MusaStudioV2App() {
                             bottom = if (subtitleAlignment in 1..3) subtitleMarginV.dp else 18.dp
                         ), contentAlignment = cueAlignment) {
                             Text(activeCue!!.text,
-                                color = if (subtitleColor == "أصفر") Color.Yellow else Color.White,
+                                color = when (subtitleColor) { "أصفر" -> Color.Yellow; "سماوي" -> Color.Cyan; "أخضر" -> Color.Green; "أحمر" -> Color.Red; "أزرق" -> Color.Blue; else -> Color.White },
                                 fontSize = subtitleSize.sp, textAlign = TextAlign.Center,
                                 fontWeight = if (subtitleBold) FontWeight.Bold else FontWeight.Normal,
                                 fontStyle = if (subtitleItalic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
