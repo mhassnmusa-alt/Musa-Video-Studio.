@@ -550,7 +550,7 @@ class FfmpegExportEngine(private val context: Context) {
                                     val message = when {
                                         !mergedOk -> "فشل دمج المقاطع: ${merged.failStackTrace ?: merged.output.orEmpty().takeLast(1200)}"
                                         !ok -> "فشل فحص ملف AV1 بعد الدمج: $codec"
-                                        published -> "اكتمل الضغط المتوازي SVT-AV1، وتم دمج الجزأين وفحص الفيديو النهائي وحفظه في Movies/MusaVideoStudio."
+                                        published -> "اكتمل الضغط المتوازي SVT-AV1، وتم دمج الأجزاء وفحص الفيديو النهائي وحفظه في Movies/MusaVideoStudio."
                                         else -> "اكتمل الضغط المتوازي SVT-AV1 وتم فحص الفيديو النهائي، لكن تعذر نسخه إلى Movies."
                                     }
                                     complete(Result(ok, if (ok) output else null, message))
