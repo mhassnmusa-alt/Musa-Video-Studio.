@@ -250,7 +250,7 @@ class FfmpegExportEngine(private val context: Context) {
                             ",MarginV=" + marginVertical
                         filters.add("subtitles='" + filterPath(subtitleFile!!.absolutePath) + "'" + fontOption + ":force_style='" + style + "'")
                     }
-                    val args = StringBuilder("-y ")
+                    val args = StringBuilder("-y -threads 1 -filter_threads 1 -filter_complex_threads 1 ")
                     if (startMs > 0) args.append("-ss ").append(seconds(startMs)).append(' ')
                     args.append("-i ").append(quote(input.path)).append(' ')
                     var nextInputIndex = 1
@@ -363,22 +363,31 @@ class FfmpegExportEngine(private val context: Context) {
                     args.append("-movflags +faststart ").append(quote(output.path))
                     val cmd = args.toString()
                     FFmpegKit.executeAsync(cmd, { session ->
-                        val commandSucceeded = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0
-                        val encodedCodec = if (commandSucceeded) {
-                            val codecProbe = FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 \${quote(output.path)}")
-                            codecProbe.output.orEmpty().trim().lowercase()
-                        } else ""
-                        val ok = commandSucceeded && encodedCodec == "av1"
-                        val published = if (ok) publishToMovies(output) else false
-                        input.delete(); logoFile?.delete(); overlayFile?.delete(); musicFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively(); running.set(false)
-                        val message = when {
-                            !commandSucceeded -> "فشل ترميز AV1: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))
-                            !ok -> "رفضت اعتماد الملف لأن فحصه لم يؤكد أن ترميز الفيديو AV1. نتيجة الفحص: " + encodedCodec
-                            published -> "اكتمل ضغط AV1 الحقيقي (libaom-av1) وتم التحقق منه وحُفظ في Movies/MusaVideoStudio."
-                            else -> "اكتمل ضغط AV1 الحقيقي وتم التحقق منه داخل مساحة التطبيق، لكن تعذر نسخه إلى مجلد Movies."
-                        }
-                        if (!ok) output.delete()
-                        complete(Result(ok, if (ok) output else null, message))
+                        Thread {
+                            try {
+                                val commandSucceeded = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0L
+                                val encodedCodec = if (commandSucceeded) {
+                                    FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}")
+                                        .output.orEmpty().trim().lowercase()
+                                } else ""
+                                val ok = commandSucceeded && encodedCodec == "av1"
+                                val published = if (ok) publishToMovies(output) else false
+                                val message = when {
+                                    !commandSucceeded -> "فشل ترميز AV1: " + (session.failStackTrace ?: session.output.orEmpty().takeLast(1600))
+                                    !ok -> "رفضت اعتماد الملف لأن فحصه لم يؤكد أن ترميز الفيديو AV1. نتيجة الفحص: " + encodedCodec
+                                    published -> "اكتمل ضغط AV1 الحقيقي (libaom-av1) وتم التحقق منه وحُفظ في Movies/MusaVideoStudio."
+                                    else -> "اكتمل ضغط AV1 الحقيقي وتم التحقق منه داخل مساحة التطبيق، لكن تعذر نسخه إلى مجلد Movies."
+                                }
+                                if (!ok) output.delete()
+                                complete(Result(ok, if (ok) output else null, message))
+                            } catch (error: Exception) {
+                                output.delete()
+                                complete(Result(false, null, "تعذر فحص الملف بعد التصدير: " + (error.message ?: "خطأ غير معروف")))
+                            } finally {
+                                input.delete(); logoFile?.delete(); overlayFile?.delete(); musicFile?.delete(); subtitleFile?.delete(); fontDir?.deleteRecursively()
+                                running.set(false)
+                            }
+                        }.start()
                     }, { }, { stats: Statistics ->
                         progress((stats.time.toFloat() / (outputDuration.coerceAtLeast(1L).toFloat())).coerceIn(0f, 0.99f))
                     })
