@@ -27,7 +27,7 @@ class FfmpegExportEngine(private val context: Context) {
         val subtitleOffsetX: Float = 0f, val subtitleOffsetY: Float = 0f, val subtitlePreviewWidthDp: Float = 360f,
         val subtitleBackground: Boolean = false, val subtitleBackgroundOpacity: Float = 0.65f,
         val subtitleOutline: Float = 2f, val subtitleBold: Boolean = false, val subtitleItalic: Boolean = false,
-        val fontUri: Uri? = null, val logoUri: Uri? = null,
+        val fontUri: Uri? = null, val fontFamily: String = "", val logoUri: Uri? = null,
         val logoScale: Float = 1f, val logoOffsetX: Float = 0f, val logoOffsetY: Float = 0f, val logoOpacity: Float = 1f,
         val audioVolume: Float = 1f,
         val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f,
@@ -146,7 +146,8 @@ class FfmpegExportEngine(private val context: Context) {
                     var fontDir: File? = null
                     if (options.fontUri != null) {
                         fontDir = File(context.cacheDir, "musa_fonts_" + System.nanoTime()).apply { mkdirs() }
-                        val fontFile = File(fontDir, "custom_font.ttf")
+                        val fontExt = if (context.contentResolver.getType(options.fontUri)?.contains("otf", true) == true) "otf" else "ttf"
+                        val fontFile = File(fontDir, "custom_font." + fontExt)
                         context.contentResolver.openInputStream(options.fontUri)?.use { src -> fontFile.outputStream().use { dst -> src.copyTo(dst) } }
                             ?: throw IllegalStateException("تعذر قراءة ملف الخط.")
                     }
@@ -187,7 +188,7 @@ class FfmpegExportEngine(private val context: Context) {
                         val backColor = "&H" + "%02X".format(java.util.Locale.US, bgAlpha) + "000000"
                         val borderStyle = if (options.subtitleBackground) 3 else 1
                         val fontOption = fontDir?.let { ":fontsdir='" + filterPath(it.absolutePath) + "'" }.orEmpty()
-                        val fontName = if (fontDir != null) "custom_font" else "Arial"
+                        val fontName = options.fontFamily.trim().ifBlank { "Arial" }.replace(",", "")
                         val alignment = options.subtitleAlignment.coerceIn(1,9)
                         val outputPixelsPerDp = width.toFloat() / options.subtitlePreviewWidthDp.coerceAtLeast(1f)
                         val horizontalShift = (options.subtitleOffsetX * outputPixelsPerDp).toInt()
