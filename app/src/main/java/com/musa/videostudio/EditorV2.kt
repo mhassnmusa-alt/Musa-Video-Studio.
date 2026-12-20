@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.Dialog
@@ -172,7 +173,7 @@ fun MusaStudioV2App() {
                 buildList {
                     for (second in 0 until secondsCount) {
                         val atUs = second.toLong() * 1_000_000L
-                        val frame = retriever.getFrameAtTime(atUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        val frame = retriever.getFrameAtTime(atUs, MediaMetadataRetriever.OPTION_CLOSEST)
                         if (frame != null) {
                             val scale = minOf(1f, 96f / maxOf(frame.width, frame.height).toFloat())
                             add(if (scale < 1f) Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), true) else frame)
@@ -525,7 +526,7 @@ fun MusaStudioV2App() {
             }
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.fillMaxWidth().weight(0.45f).heightIn(min = 100.dp, max = 230.dp).background(Color.Black, RoundedCornerShape(14.dp)).border(if (showFrameGuides) 2.dp else 1.dp, if (showFrameGuides) Color(0xFF22D3EE) else Color(0xFF334155), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().weight(0.45f).heightIn(min = 100.dp, max = 230.dp).clipToBounds().background(Color.Black, RoundedCornerShape(14.dp)).border(if (showFrameGuides) 2.dp else 1.dp, if (showFrameGuides) Color(0xFF22D3EE) else Color(0xFF334155), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
                     if (videoUri == null) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("معاينة الفيديو", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
