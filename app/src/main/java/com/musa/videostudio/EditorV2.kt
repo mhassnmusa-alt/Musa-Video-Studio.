@@ -66,6 +66,7 @@ fun MusaStudioV2App() {
     var fontFamily by remember { mutableStateOf("") }
     var logoUri by remember { mutableStateOf<Uri?>(null) }
     var subtitleText by remember { mutableStateOf("") }
+    var subtitleDraft by remember { mutableStateOf("") }
     var subtitleSize by remember { mutableFloatStateOf(22f) }
     var subtitleColor by remember { mutableStateOf("أبيض") }
     var subtitleAlignment by remember { mutableIntStateOf(2) }
@@ -145,7 +146,7 @@ fun MusaStudioV2App() {
         exoPlayer.clearMediaItems()
         videoUri = null; subtitleUri = null; fontUri = null; logoUri = null; musicUri = null; overlayVideoUri = null
         fontFamily = ""
-        subtitleText = ""; subtitleSize = 22f; subtitleColor = "أبيض"
+        subtitleText = ""; subtitleDraft = ""; subtitleSize = 22f; subtitleColor = "أبيض"
         subtitleAlignment = 2; subtitleMarginV = 36; subtitleBackground = false
         subtitleBackgroundOpacity = 0.65f; subtitleOutline = 2f; subtitleBold = false; subtitleItalic = false
         subtitleOffsetX = 0f; subtitleOffsetY = 0f
@@ -658,7 +659,27 @@ fun MusaStudioV2App() {
                             }
                             "ترجمة" -> {
                                 Button(onClick = { subtitlePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("استيراد ملف ترجمة") }
-                                OutlinedTextField(subtitleText, { subtitleText = it }, modifier = Modifier.fillMaxWidth().height(110.dp), label = { Text("نص الترجمة (SRT / VTT / ASS كنص)") })
+                                OutlinedTextField(subtitleText, { subtitleText = it }, modifier = Modifier.fillMaxWidth().height(110.dp), label = { Text("تحرير ملف الترجمة SRT / VTT / ASS") })
+                                OutlinedTextField(subtitleDraft, { subtitleDraft = it }, modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("اكتب سطر ترجمة جديداً عند موضع التشغيل") }, minLines = 2)
+                                Button(onClick = {
+                                    if (subtitleDraft.isBlank()) status = "اكتب نص السطر الجديد أولاً."
+                                    else {
+                                        val start = positionMs.coerceAtLeast(0L)
+                                        val end = start + 3000L
+                                        fun stamp(ms: Long): String {
+                                            val h = ms / 3600000L
+                                            val m = (ms % 3600000L) / 60000L
+                                            val s = (ms % 60000L) / 1000L
+                                            val z = ms % 1000L
+                                            return "%02d:%02d:%02d,%03d".format(java.util.Locale.US, h, m, s, z)
+                                        }
+                                        val nextCue = "${cues.size + 1}\n${stamp(start)} --> ${stamp(end)}\n${subtitleDraft.trim()}"
+                                        subtitleText = listOf(subtitleText.trim(), nextCue).filter { it.isNotBlank() }.joinToString("\n\n")
+                                        subtitleDraft = ""
+                                        status = "أُضيف سطر الترجمة عند موضع التشغيل لمدة 3 ثوانٍ."
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("إضافة سطر عند المؤشر (3 ثوانٍ)") }
                                 Text("الحجم: ${subtitleSize.toInt()}", fontSize = 11.sp)
                                 Slider(value = subtitleSize, onValueChange = { subtitleSize = it }, valueRange = 12f..48f)
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
