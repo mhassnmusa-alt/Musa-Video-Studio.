@@ -22,6 +22,7 @@ class FfmpegExportEngine(private val context: Context) {
     data class Result(val success: Boolean, val output: File?, val message: String)
     data class RenderOptions(
         val trimStartMs: Long = 0L, val trimEndMs: Long = 0L,
+        val removeStartMs: Long = 0L, val removeEndMs: Long = 0L,
         val aspect: String = "أصلي", val zoom: Float = 1f,
         val offsetX: Float = 0f, val offsetY: Float = 0f,
         val cropLeft: Float = 0f, val cropTop: Float = 0f, val cropWidth: Float = 1f, val cropHeight: Float = 1f,
@@ -43,7 +44,7 @@ class FfmpegExportEngine(private val context: Context) {
         val overlayVideoUri: Uri? = null, val overlayScale: Float = 0.35f,
         val overlayOpacity: Float = 0.85f, val overlayOffsetX: Float = 0f, val overlayOffsetY: Float = 0f
     ) {
-        fun hasComposition(): Boolean = trimStartMs > 0L || trimEndMs > 0L ||
+        fun hasComposition(): Boolean = trimStartMs > 0L || trimEndMs > 0L || removeEndMs > removeStartMs ||
             aspect != "أصلي" || zoom != 1f || offsetX != 0f || offsetY != 0f || cropLeft != 0f || cropTop != 0f || cropWidth != 1f || cropHeight != 1f ||
             subtitleUri != null || subtitleText.isNotBlank() || logoUri != null || audioVolume != 1f ||
             brightness != 0f || contrast != 1f || saturation != 1f || blur > 0f || sharpen > 0f || sepia || logoRemoveBackground ||
@@ -144,6 +145,14 @@ class FfmpegExportEngine(private val context: Context) {
                         filters.add("crop=$width:$outHeight")
                     }
                     filters.add("setsar=1")
+                    if (options.removeEndMs > options.removeStartMs) {
+                        val cutStart = ((options.removeStartMs - startMs).coerceAtLeast(0L) / speedFactor).toDouble() / 1000.0
+                        val cutEnd = ((options.removeEndMs - startMs).coerceAtMost(endMs - startMs).coerceAtLeast(0L) / speedFactor).toDouble() / 1000.0
+                        if (cutEnd > cutStart) {
+                            filters.add("select='not(between(t,$cutStart,$cutEnd))'")
+                            filters.add("setpts=N/FRAME_RATE/TB")
+                        }
+                    }
                     if (options.playbackSpeed != 1f) filters.add("setpts=PTS/" + speedFactor)
                     if (options.fadeInMs > 0L) filters.add("fade=t=in:st=0:d=" + seconds((options.fadeInMs / speedFactor).toLong()))
                     if (options.fadeOutMs > 0L) {
@@ -194,7 +203,16 @@ class FfmpegExportEngine(private val context: Context) {
                             context.contentResolver.openInputStream(options.subtitleUri!!)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                                 ?: throw IllegalStateException("تعذر قراءة ملف الترجمة.")
                         }
-                        val adjustedSubtitleRaw = shiftSubtitleTimes(subtitleRaw, startMs, speedFactor)
+                        val shiftedSubtitleRaw = shiftSubtitleTimes(subtitleRaw, startMs, speedFactor)
+                        val removeFromSubtitle = if (options.removeEndMs > options.removeStartMs) {
+                            ((options.removeStartMs - startMs).coerceAtLeast(0L) / speedFactor).toLong()
+                        } else 0L
+                        val removeToSubtitle = if (options.removeEndMs > options.removeStartMs) {
+                            ((options.removeEndMs - startMs).coerceAtLeast(0L) / speedFactor).toLong()
+                        } else 0L
+                        val adjustedSubtitleRaw = if (removeToSubtitle > removeFromSubtitle)
+                            removeSubtitleRange(shiftedSubtitleRaw, removeFromSubtitle, removeToSubtitle)
+                        else shiftedSubtitleRaw
                         val subtitleExtension = when {
                             adjustedSubtitleRaw.trimStart().startsWith("WEBVTT", true) -> "vtt"
                             adjustedSubtitleRaw.contains("[Script Info]", true) || adjustedSubtitleRaw.contains("Dialogue:", true) -> "ass"
@@ -256,7 +274,10 @@ class FfmpegExportEngine(private val context: Context) {
                         args.append("-stream_loop -1 -i ").append(quote(musicFile!!.path)).append(' ')
                         idx
                     } else null
-                    val outputDuration = ((endMs - startMs).toDouble() / speedFactor).toLong()
+                    val removedDurationMs = if (options.removeEndMs > options.removeStartMs) {
+                        (minOf(endMs, options.removeEndMs) - maxOf(startMs, options.removeStartMs)).coerceAtLeast(0L)
+                    } else 0L
+                    val outputDuration = (((endMs - startMs - removedDurationMs).coerceAtLeast(1L)).toDouble() / speedFactor).toLong()
                     if (logoFile != null || overlayFile != null || musicFile != null) {
                         val graph = StringBuilder()
                         graph.append("[0:v]").append(filters.joinToString(",")).append("[base]")
@@ -305,8 +326,16 @@ class FfmpegExportEngine(private val context: Context) {
                     } else if (filters.isNotEmpty()) {
                         args.append("-vf ").append(quote(filters.joinToString(","))).append(' ')
                     }
-                    if (musicFile == null && (options.audioVolume != 1f || options.playbackSpeed != 1f || options.fadeInMs > 0L || options.fadeOutMs > 0L)) {
+                    if (musicFile == null && (options.audioVolume != 1f || options.playbackSpeed != 1f || options.fadeInMs > 0L || options.fadeOutMs > 0L || removedDurationMs > 0L)) {
                         val audioFilters = mutableListOf<String>()
+                        if (removedDurationMs > 0L) {
+                            val cutStart = ((options.removeStartMs - startMs).coerceAtLeast(0L) / speedFactor).toDouble() / 1000.0
+                            val cutEnd = ((options.removeEndMs - startMs).coerceAtMost(endMs - startMs).coerceAtLeast(0L) / speedFactor).toDouble() / 1000.0
+                            if (cutEnd > cutStart) {
+                                audioFilters.add("aselect='not(between(t,$cutStart,$cutEnd))'")
+                                audioFilters.add("asetpts=N/SR/TB")
+                            }
+                        }
                         if (options.playbackSpeed != 1f) audioFilters.add("atempo=" + speedFactor)
                         if (options.audioVolume != 1f) audioFilters.add("volume=" + options.audioVolume.coerceIn(0f,2f))
                         if (options.fadeInMs > 0L) audioFilters.add("afade=t=in:st=0:d=" + seconds((options.fadeInMs / speedFactor).toLong()))
@@ -564,6 +593,93 @@ class FfmpegExportEngine(private val context: Context) {
             val millis = value % 1000L
             String.format(java.util.Locale.US, "%02d:%02d:%02d%c%03d", hours, minutes, seconds, separator, millis)
         }
+    }
+
+    private fun removeSubtitleRange(raw: String, startMs: Long, endMs: Long): String {
+        if (endMs <= startMs) return raw
+        val length = endMs - startMs
+        val isAss = raw.contains("[Script Info]", true) || raw.contains("Dialogue:", true)
+        if (isAss) {
+            return raw.lineSequence().flatMap { line ->
+                if (!line.startsWith("Dialogue:", true)) return@flatMap sequenceOf(line)
+                val fields = line.substringAfter(':').trim().split(',', limit = 10).toMutableList()
+                if (fields.size < 10) return@flatMap sequenceOf(line)
+                val cueStart = parseSubtitleTime(fields[1]) ?: return@flatMap sequenceOf(line)
+                val cueEnd = parseSubtitleTime(fields[2]) ?: return@flatMap sequenceOf(line)
+                if (cueEnd <= startMs) return@flatMap sequenceOf(line)
+                if (cueStart >= endMs) {
+                    fields[1] = formatSubtitleTime(cueStart - length, true, '.')
+                    fields[2] = formatSubtitleTime(cueEnd - length, true, '.')
+                    return@flatMap sequenceOf("Dialogue: " + fields.joinToString(","))
+                }
+                val output = mutableListOf<String>()
+                if (cueStart < startMs) {
+                    val first = fields.toMutableList()
+                    first[2] = formatSubtitleTime(startMs, true, '.')
+                    output.add("Dialogue: " + first.joinToString(","))
+                }
+                if (cueEnd > endMs) {
+                    val second = fields.toMutableList()
+                    second[1] = formatSubtitleTime(startMs, true, '.')
+                    second[2] = formatSubtitleTime(cueEnd - length, true, '.')
+                    output.add("Dialogue: " + second.joinToString(","))
+                }
+                output.asSequence()
+            }.joinToString("\n")
+        }
+        val blocks = raw.replace("\r", "").trim().split(Regex("\\n\\s*\\n"))
+        val timeRegex = Regex("""\\d{1,2}:\\d{2}:\\d{2}[,.]\\d{3}|\\d{1,2}:\\d{2}[,.]\\d{3}""")
+        val result = mutableListOf<String>()
+        for (block in blocks) {
+            val lines = block.lines().toMutableList()
+            val index = lines.indexOfFirst { it.contains("-->") }
+            if (index < 0) { result.add(block); continue }
+            val matches = timeRegex.findAll(lines[index]).take(2).toList()
+            if (matches.size != 2) { result.add(block); continue }
+            val cueStart = parseSubtitleTime(matches[0].value) ?: continue
+            val cueEnd = parseSubtitleTime(matches[1].value) ?: continue
+            fun rebuild(start: Long, end: Long): String {
+                val line = lines[index]
+                val first = formatSubtitleTime(start, false, if (matches[0].value.contains(',')) ',' else '.')
+                val second = formatSubtitleTime(end, false, if (matches[1].value.contains(',')) ',' else '.')
+                val builder = StringBuilder()
+                var cursor = 0
+                matches.forEachIndexed { i, match ->
+                    builder.append(line.substring(cursor, match.range.first))
+                    builder.append(if (i == 0) first else second)
+                    cursor = match.range.last + 1
+                }
+                builder.append(line.substring(cursor))
+                lines[index] = builder.toString()
+                return lines.joinToString("\n")
+            }
+            if (cueEnd <= startMs) result.add(block)
+            else if (cueStart >= endMs) result.add(rebuild(cueStart - length, cueEnd - length))
+            else {
+                if (cueStart < startMs) result.add(rebuild(cueStart, startMs))
+                if (cueEnd > endMs) {
+                    val tailLines = block.lines().toMutableList()
+                    val tailStart = formatSubtitleTime(startMs, false, if (matches[0].value.contains(',')) ',' else '.')
+                    val tailEnd = formatSubtitleTime(cueEnd - length, false, if (matches[1].value.contains(',')) ',' else '.')
+                    val timeLine = tailLines[index]
+                    val b = StringBuilder()
+                    var cursor = 0
+                    matches.forEachIndexed { i, match ->
+                        b.append(timeLine.substring(cursor, match.range.first))
+                        b.append(if (i == 0) tailStart else tailEnd)
+                        cursor = match.range.last + 1
+                    }
+                    b.append(timeLine.substring(cursor))
+                    tailLines[index] = b.toString()
+                    result.add(tailLines.joinToString("\n"))
+                }
+            }
+        }
+        return result.mapIndexed { index, block ->
+            val lines = block.lines().toMutableList()
+            if (lines.isNotEmpty() && lines[0].trim().toIntOrNull() != null) lines[0] = (index + 1).toString()
+            lines.joinToString("\n")
+        }.joinToString("\n\n")
     }
 
     private fun shiftSubtitleTimes(raw: String, offsetMs: Long, speed: Float): String {
