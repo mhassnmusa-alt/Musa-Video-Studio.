@@ -105,7 +105,7 @@ class FfmpegExportEngine(private val context: Context) {
                 val height = profile.height ?: customHeight
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
-                val videoCodecArgs = "-c:v libaom-av1 -cpu-used 8 -row-mt 1 -threads 2 -crf $crf -b:v 0"
+                val videoCodecArgs = "-c:v libaom-av1 -cpu-used 8 -row-mt 0 -threads 1 -lag-in-frames 0 -auto-alt-ref 0 -crf $crf -b:v 0"
                 val startMs = options.trimStartMs.coerceAtLeast(0L)
                 val endMs = if (options.trimEndMs <= 0L) (duration * 1000).toLong() else options.trimEndMs
                 val speedFactor = options.playbackSpeed.coerceIn(0.5f, 2f)
@@ -498,7 +498,7 @@ class FfmpegExportEngine(private val context: Context) {
             }
             val start = segmentDuration * index
             val length = if (index == parts - 1) duration - start else segmentDuration
-            val codecArgs = "-c:v libaom-av1 -cpu-used 8 -row-mt 1 -threads 2 -crf $crf -b:v 0"
+            val codecArgs = "-c:v libaom-av1 -cpu-used 8 -row-mt 0 -threads 1 -lag-in-frames 0 -auto-alt-ref 0 -crf $crf -b:v 0"
             val command = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos $codecArgs -c:a aac -b:a 48k -avoid_negative_ts make_zero ${quote(partFiles[index].path)}"
             FFmpegKit.executeAsync(command, { session ->
                 val commandOk = ReturnCode.isSuccess(session.returnCode) && partFiles[index].exists() && partFiles[index].length() > 0L
