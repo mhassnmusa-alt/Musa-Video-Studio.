@@ -23,6 +23,9 @@ class FfmpegExportEngine(private val context: Context) {
         val offsetX: Float = 0f, val offsetY: Float = 0f,
         val subtitleUri: Uri? = null, val subtitleText: String = "",
         val subtitleSize: Int = 22, val subtitleColor: String = "أبيض",
+        val subtitleAlignment: Int = 2, val subtitleMarginV: Int = 36,
+        val subtitleBackground: Boolean = false, val subtitleBackgroundOpacity: Float = 0.65f,
+        val subtitleOutline: Float = 2f, val subtitleBold: Boolean = false, val subtitleItalic: Boolean = false,
         val fontUri: Uri? = null, val logoUri: Uri? = null,
         val logoScale: Float = 1f, val logoOffsetX: Float = 0f, val logoOffsetY: Float = 0f, val logoOpacity: Float = 1f,
         val audioVolume: Float = 1f,
@@ -179,9 +182,22 @@ class FfmpegExportEngine(private val context: Context) {
                         subtitleFile = File(context.cacheDir, "musa_subtitles_" + System.nanoTime() + "." + subtitleExtension)
                         subtitleFile!!.writeText(adjustedSubtitleRaw, Charsets.UTF_8)
                         val color = if (options.subtitleColor == "أصفر") "&H0000FFFF" else "&H00FFFFFF"
+                        val bgAlpha = (255 - (options.subtitleBackgroundOpacity.coerceIn(0f, 1f) * 255f).toInt()).coerceIn(0,255)
+                        val backColor = "&H" + "%02X".format(java.util.Locale.US, bgAlpha) + "000000"
+                        val borderStyle = if (options.subtitleBackground) 3 else 1
                         val fontOption = fontDir?.let { ":fontsdir='" + filterPath(it.absolutePath) + "'" }.orEmpty()
                         val fontName = if (fontDir != null) "custom_font" else "Arial"
-                        filters.add("subtitles='" + filterPath(subtitleFile!!.absolutePath) + "'" + fontOption + ":force_style='FontName=" + fontName + ",FontSize=" + options.subtitleSize.coerceIn(12,96) + ",PrimaryColour=" + color + ",Outline=1,Shadow=0,Alignment=2,MarginV=28'")
+                        val style = "FontName=" + fontName +
+                            ",FontSize=" + options.subtitleSize.coerceIn(12,96) +
+                            ",PrimaryColour=" + color +
+                            ",Outline=" + options.subtitleOutline.coerceIn(0f,8f) +
+                            ",Shadow=0,BorderStyle=" + borderStyle +
+                            ",BackColour=" + (if (options.subtitleBackground) backColor else "&HFF000000") +
+                            ",Bold=" + (if (options.subtitleBold) 1 else 0) +
+                            ",Italic=" + (if (options.subtitleItalic) 1 else 0) +
+                            ",Alignment=" + options.subtitleAlignment.coerceIn(1,9) +
+                            ",MarginV=" + options.subtitleMarginV.coerceIn(0,1000)
+                        filters.add("subtitles='" + filterPath(subtitleFile!!.absolutePath) + "'" + fontOption + ":force_style='" + style + "'")
                     }
                     val args = StringBuilder("-y ")
                     if (startMs > 0) args.append("-ss ").append(seconds(startMs)).append(' ')
