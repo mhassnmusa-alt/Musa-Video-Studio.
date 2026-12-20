@@ -1,5 +1,8 @@
 package com.musa.videostudio
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -83,8 +86,7 @@ class FfmpegExportEngine(private val context: Context) {
                 }
                 requireFilter("subtitles", options.subtitleUri != null || options.subtitleText.isNotBlank())
                 requireFilter("overlay", options.logoUri != null || options.overlayVideoUri != null)
-                requireFilter("colorkey", options.logoRemoveBackground && options.logoUri != null)
-                requireFilter("amix", options.musicUri != null)
+                                requireFilter("amix", options.musicUri != null)
                 requireFilter("gblur", options.blur > 0f)
                 requireFilter("unsharp", options.sharpen > 0f)
                 val probe = FFprobeKit.execute("-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 ${quote(input.path)}")
@@ -102,7 +104,7 @@ class FfmpegExportEngine(private val context: Context) {
                 val height = profile.height ?: customHeight
                 val crf = profile.crf ?: customCrf
                 if (height !in 144..4320 || crf !in 0..63) throw IllegalArgumentException("الدقة يجب أن تكون 144–4320 وCRF بين 0 و63.")
-                val videoCodecArgs = "-c:v libaom-av1 -cpu-used 8 -row-mt 1 -crf $crf -b:v 0"
+                val videoCodecArgs = "-c:v libaom-av1 -cpu-used 8 -row-mt 1 -threads 2 -crf $crf -b:v 0"
                 val startMs = options.trimStartMs.coerceAtLeast(0L)
                 val endMs = if (options.trimEndMs <= 0L) (duration * 1000).toLong() else options.trimEndMs
                 val speedFactor = options.playbackSpeed.coerceIn(0.5f, 2f)
@@ -175,6 +177,11 @@ class FfmpegExportEngine(private val context: Context) {
                         logoFile = File(context.cacheDir, "musa_logo_" + System.nanoTime() + "." + extensionFor(uri, "png"))
                         context.contentResolver.openInputStream(uri)?.use { src -> logoFile!!.outputStream().use { dst -> src.copyTo(dst) } }
                             ?: throw IllegalStateException("تعذر قراءة ملف الشعار.")
+                        if (options.logoRemoveBackground) {
+                            val keyed = makeKeyedLogoPng(logoFile!!, options.logoBackgroundColor, options.logoSimilarity, options.logoBlend)
+                            logoFile!!.delete()
+                            logoFile = keyed
+                        }
                     }
                     options.overlayVideoUri?.let { uri ->
                         overlayFile = File(context.cacheDir, "musa_overlay_" + System.nanoTime() + "." + extensionFor(uri, "mp4"))
@@ -256,9 +263,7 @@ class FfmpegExportEngine(private val context: Context) {
                         var currentVideoLabel = "base"
                         if (logoFile != null) {
                             val logoScale = options.logoScale.coerceIn(0.1f, 5f)
-                            val keyFilter = "format=rgba," +
-                                (if (options.logoRemoveBackground) "colorkey=0x" + options.logoBackgroundColor.filter { it.isLetterOrDigit() }.take(6) + ":" + options.logoSimilarity.coerceIn(0f,1f) + ":" + options.logoBlend.coerceIn(0f,1f) + "," else "") +
-                                "colorchannelmixer=aa=" + options.logoOpacity.coerceIn(0f,1f) + ","
+                            val keyFilter = "format=rgba,colorchannelmixer=aa=" + options.logoOpacity.coerceIn(0f,1f) + ","
                             graph.append(";[").append(logoInputIndex).append(":v]").append(keyFilter)
                                 .append("scale=w=").append(width * 0.14 * logoScale).append(":h=-1[logo]")
                             val logoPixelsPerDp = width.toFloat() / options.subtitlePreviewWidthDp.coerceAtLeast(1f)
@@ -382,7 +387,7 @@ class FfmpegExportEngine(private val context: Context) {
                     val output = File(outputDir, "video_M_segment_" + (index + 1) + "_" + System.currentTimeMillis() + ".mp4")
                     val command = "-y -ss " + seconds(start) + " -i " + quote(input.path) +
                         " -t " + seconds(length) + " -vf scale=-2:" + height +
-                        ":flags=lanczos -c:v libaom-av1 -cpu-used 8 -row-mt 1 -crf " + crf +
+                        ":flags=lanczos -c:v libaom-av1 -cpu-used 8 -row-mt 1 -threads 2 -crf " + crf +
                         " -b:v 0 -c:a aac -b:a 48k -movflags +faststart " + quote(output.path)
                     FFmpegKit.executeAsync(command, { session ->
                         val commandOk = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0L
@@ -420,7 +425,7 @@ class FfmpegExportEngine(private val context: Context) {
         for (i in 0 until parts) {
             val start = segmentDuration * i
             val length = if (i == parts - 1) duration - start else segmentDuration
-            val codec = "-c:v libaom-av1 -cpu-used 8 -row-mt 1 -crf $crf -b:v 0"
+            val codec = "-c:v libaom-av1 -cpu-used 8 -row-mt 1 -threads 2 -crf $crf -b:v 0"
             val cmd = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos $codec -c:a aac -b:a 48k -avoid_negative_ts make_zero ${quote(partFiles[i].path)}"
             FFmpegKit.executeAsync(cmd, { session ->
                 if (!ReturnCode.isSuccess(session.returnCode) || !partFiles[i].exists() || partFiles[i].length() == 0L) failed.set(true)
@@ -455,6 +460,59 @@ class FfmpegExportEngine(private val context: Context) {
                 progress(progressValues.average().toFloat() * 0.95f)
             })
         }
+    }
+
+    private fun makeKeyedLogoPng(source: File, hex: String, similarity: Float, blend: Float): File {
+        val decoded = BitmapFactory.decodeFile(source.absolutePath)
+            ?: throw IllegalStateException("تعذر فك صورة الشعار لإزالة الخلفية.")
+        val maxSide = 2048f
+        val scale = minOf(1f, maxSide / maxOf(decoded.width, decoded.height).toFloat())
+        val bitmap = if (scale < 1f) Bitmap.createScaledBitmap(
+            decoded, (decoded.width * scale).toInt().coerceAtLeast(1),
+            (decoded.height * scale).toInt().coerceAtLeast(1), true
+        ) else decoded
+        if (bitmap !== decoded) decoded.recycle()
+        val target = runCatching { Color.parseColor("#" + hex.filter { it.isLetterOrDigit() }.take(6)) }.getOrDefault(Color.WHITE)
+        val tr = Color.red(target).toFloat()
+        val tg = Color.green(target).toFloat()
+        val tb = Color.blue(target).toFloat()
+        val threshold = similarity.coerceIn(0f, 1f) * 441f
+        val feather = (blend.coerceIn(0f, 1f) * 120f).coerceAtLeast(1f)
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val dr = Color.red(p) - tr
+            val dg = Color.green(p) - tg
+            val db = Color.blue(p) - tb
+            val distance = kotlin.math.sqrt((dr * dr + dg * dg + db * db).toFloat())
+            val t = ((distance - (threshold - feather)) / (2f * feather)).coerceIn(0f, 1f)
+            val smooth = t * t * (3f - 2f * t)
+            val matte = (1f - smooth).coerceIn(0f, 1f)
+            val alpha = (Color.alpha(p) * matte).toInt().coerceIn(0, 255)
+            val r = Color.red(p).toFloat()
+            val g = Color.green(p).toFloat()
+            val b = Color.blue(p).toFloat()
+            val rr: Int
+            val gg: Int
+            val bb: Int
+            if (matte > 0.12f) {
+                rr = ((r - tr * (1f - matte)) / matte).toInt().coerceIn(0, 255)
+                gg = ((g - tg * (1f - matte)) / matte).toInt().coerceIn(0, 255)
+                bb = ((b - tb * (1f - matte)) / matte).toInt().coerceIn(0, 255)
+            } else {
+                rr = r.toInt(); gg = g.toInt(); bb = b.toInt()
+            }
+            pixels[i] = Color.argb(alpha, rr, gg, bb)
+        }
+        bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val output = File(context.cacheDir, "musa_logo_keyed_" + System.nanoTime() + ".png")
+        output.outputStream().use { stream ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) throw IllegalStateException("تعذر حفظ الشعار بعد إزالة الخلفية.")
+        }
+        if (bitmap !== decoded) bitmap.recycle()
+        else bitmap.recycle()
+        return output
     }
 
     private fun publishToMovies(source: File): Boolean = runCatching {
