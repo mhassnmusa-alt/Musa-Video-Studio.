@@ -17,7 +17,9 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -162,11 +164,15 @@ fun MusaStudioV2App() {
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context, source)
-                (0 until 12).mapNotNull { index ->
-                    val at = (durationMs * index / 12L).coerceIn(0L, (durationMs - 1L).coerceAtLeast(0L)) * 1000L
-                    retriever.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { frame ->
-                        val scale = minOf(1f, 180f / maxOf(frame.width, frame.height).toFloat())
-                        if (scale < 1f) Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), true) else frame
+                val secondsCount = ((durationMs + 999L) / 1000L).toInt().coerceIn(1, 7200)
+                buildList {
+                    for (second in 0 until secondsCount) {
+                        val atUs = second.toLong() * 1_000_000L
+                        val frame = retriever.getFrameAtTime(atUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        if (frame != null) {
+                            val scale = minOf(1f, 96f / maxOf(frame.width, frame.height).toFloat())
+                            add(if (scale < 1f) Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), true) else frame)
+                        }
                     }
                 }
             } catch (_: Exception) { emptyList() } finally { runCatching { retriever.release() } }
@@ -623,23 +629,43 @@ fun MusaStudioV2App() {
                             onValueChange = { value -> positionMs = value.toLong(); exoPlayer.seekTo(positionMs) },
                             valueRange = 0f..(durationMs.coerceAtLeast(1L).toFloat())
                         )
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            repeat(12) { i ->
-                                Box(Modifier.width(54.dp).height(34.dp).background(if (i % 2 == 0) Color(0xFF273653) else Color(0xFF1C2941), RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
-                                    Text(if (durationMs > 0) formatStudioTime(durationMs * i / 12) else "—", fontSize = 9.sp, color = Color.LightGray)
-                                }
-                            }
-                        }
+                        Text("الفيديو — لقطة لكل ثانية من البداية حتى النهاية", color = Color(0xFF9AAEFF), fontSize = 10.sp)
                         if (filmstripFrames.isNotEmpty()) {
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                filmstripFrames.forEachIndexed { index, frame ->
-                                    Image(frame.asImageBitmap(), contentDescription = "لقطة ${index + 1}", modifier = Modifier.width(66.dp).height(42.dp).clickable {
-                                        val target = (durationMs * index / filmstripFrames.size).coerceIn(0L, durationMs)
-                                        positionMs = target; exoPlayer.seekTo(target)
-                                    })
+                            LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                itemsIndexed(filmstripFrames) { index, frame ->
+                                    Column(Modifier.width(58.dp).clickable {
+                                        val target = (index * 1000L).coerceAtMost((durationMs - 1L).coerceAtLeast(0L))
+                                        positionMs = target
+                                        exoPlayer.seekTo(target)
+                                    }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Image(frame.asImageBitmap(), contentDescription = "الثانية ${index + 1}", modifier = Modifier.fillMaxWidth().height(38.dp))
+                                        Text(formatStudioTime(index * 1000L), fontSize = 8.sp, color = Color.LightGray, maxLines = 1)
+                                    }
                                 }
                             }
-                        } else Text("سيظهر شريط لقطات الفيديو هنا بعد تحميله", color = Color.Gray, fontSize = 10.sp)
+                        } else Text("جارٍ تجهيز لقطات الفيديو لكل ثانية…", color = Color.Gray, fontSize = 10.sp)
+                        Text("الترجمة — اضغط على أي مقطع للانتقال إلى توقيته", color = Color(0xFF9AAEFF), fontSize = 10.sp)
+                        if (durationMs > 0L && cues.isNotEmpty()) {
+                            val timelineWidth = ((durationMs / 1000f) * 58f).coerceAtLeast(58f)
+                            Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                Box(Modifier.width(timelineWidth.dp).height(42.dp).background(Color(0xFF101827), RoundedCornerShape(5.dp))) {
+                                    cues.forEach { cue ->
+                                        val left = (cue.startMs / 1000f * 58f).coerceIn(0f, timelineWidth)
+                                        val cueWidth = ((cue.endMs - cue.startMs).coerceAtLeast(300L) / 1000f * 58f).coerceAtLeast(18f)
+                                        Box(
+                                            Modifier.offset(x = left.dp, y = 4.dp).width(cueWidth.dp).height(34.dp)
+                                                .background(Color(0xFF176B63), RoundedCornerShape(4.dp))
+                                                .border(1.dp, Color(0xFF54D6C5), RoundedCornerShape(4.dp))
+                                                .clickable { positionMs = cue.startMs; exoPlayer.seekTo(cue.startMs) }
+                                                .padding(horizontal = 3.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(cue.text.replace("\\n", " "), color = Color.White, fontSize = 8.sp, maxLines = 2, textAlign = TextAlign.Center)
+                                        }
+                                    }
+                                }
+                            }
+                        } else Text("سيظهر مسار الترجمة هنا بعد استيراد ملف SRT أو ASS.", color = Color.Gray, fontSize = 10.sp)
                         if (durationMs > 0L) {
                             Text("بداية المقطع: ${formatStudioTime(trimStart)}", fontSize = 10.sp, color = Color(0xFF9AAEFF))
                             Slider(value = trimStart.toFloat().coerceIn(0f, durationMs.toFloat()), onValueChange = { trimStart = it.toLong().coerceAtMost((trimEnd.takeIf { end -> end > 0L } ?: durationMs).coerceAtLeast(0L)) }, valueRange = 0f..durationMs.toFloat())
@@ -1058,10 +1084,10 @@ fun MusaStudioV2App() {
                         OutlinedTextField(customHeight, { customHeight = it.filter(Char::isDigit) }, label = { Text("الدقة الرأسية") }, singleLine = true)
                         OutlinedTextField(customCrf, { customCrf = it.filter(Char::isDigit) }, label = { Text("CRF") }, singleLine = true)
                     }
-                    Text("الترميز المطلوب: libsvtav1 • preset 6 • AAC 48k", fontSize = 10.sp, color = Color.LightGray)
+                    Text("الترميز المطلوب: libaom-av1 • ترميز سريع • AAC 48k", fontSize = 10.sp, color = Color.LightGray)
                     Text("التقدم: ${(exportProgress * 100).toInt()}%", fontSize = 11.sp)
                     LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth())
-                    Text("يستخدم التطبيق مكتبة FFmpeg المضمّنة. لن يبدأ التصدير إلا إذا تأكد من وجود libsvtav1 فعلياً.", fontSize = 10.sp, color = Color(0xFFFFCC80))
+                    Text("يستخدم التطبيق مكتبة FFmpeg المضمّنة. لن يبدأ التصدير إلا إذا تأكد من وجود libaom-av1 فعلياً.", fontSize = 10.sp, color = Color(0xFFFFCC80))
                 }
             },
             confirmButton = {
