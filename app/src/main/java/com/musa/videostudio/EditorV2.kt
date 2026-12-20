@@ -791,10 +791,11 @@ fun MusaStudioV2App() {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 440.dp)) {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(studioPresets) { p ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(selected = localPreset == p, onClick = { localPreset = p })
-                                Text(p.title, fontSize = 12.sp)
-                            }
+                            FilterChip(
+                                selected = localPreset == p,
+                                onClick = { localPreset = p },
+                                label = { Text(p.title, fontSize = 12.sp) }
+                            )
                         }
                     }
                     if (localPreset.height == null) {
