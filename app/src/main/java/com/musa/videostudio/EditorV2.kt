@@ -205,22 +205,30 @@ fun MusaStudioV2App() {
         status = "مشروع جديد — استورد فيديو للبدء."
     }
 
+    fun readSavedUri(data: JSONObject, key: String): Uri? {
+        val raw = data.opt(key)
+        if (raw == null || raw == JSONObject.NULL) return null
+        val value = raw.toString().trim()
+        if (value.isEmpty() || value.equals("null", ignoreCase = true)) return null
+        return runCatching { Uri.parse(value) }.getOrNull()
+    }
+
     fun restoreProject(name: String) {
         val raw = prefs.getString("project_data_" + name, null) ?: run { resetProject(); return }
         runCatching {
             val data = JSONObject(raw)
-            videoUri = data.optString("videoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            videoUri = readSavedUri(data, "videoUri")
             videoUri?.let { uri ->
                 exoPlayer.setMediaItem(MediaItem.fromUri(uri))
                 exoPlayer.prepare()
                 exoPlayer.pause()
             }
-            subtitleUri = data.optString("subtitleUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
-            fontUri = data.optString("fontUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            subtitleUri = readSavedUri(data, "subtitleUri")
+            fontUri = readSavedUri(data, "fontUri")
             fontFamily = data.optString("fontFamily", "")
-            logoUri = data.optString("logoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
-            musicUri = data.optString("musicUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
-            overlayVideoUri = data.optString("overlayVideoUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            logoUri = readSavedUri(data, "logoUri")
+            musicUri = readSavedUri(data, "musicUri")
+            overlayVideoUri = readSavedUri(data, "overlayVideoUri")
             overlayScale = data.optDouble("overlayScale", 0.35).toFloat()
             overlayOpacity = data.optDouble("overlayOpacity", 0.85).toFloat()
             overlayOffsetX = data.optDouble("overlayOffsetX", 0.0).toFloat()
@@ -269,6 +277,10 @@ fun MusaStudioV2App() {
             cropHeight = data.optDouble("cropHeight", 1.0).toFloat()
             cropApplied = data.optBoolean("cropApplied", cropLeft > 0f || cropTop > 0f || cropWidth < 0.999f || cropHeight < 0.999f)
             applyFontToAll = data.optBoolean("applyFontToAll", false)
+            tool = data.optString("tool", "قص")
+            selectedPreset = studioPresets.firstOrNull { it.title == data.optString("selectedPreset", "") } ?: studioPresets[1]
+            customHeight = data.optString("customHeight", "1080")
+            customCrf = data.optString("customCrf", "36")
             logoRemoveBackground = data.optBoolean("logoRemoveBackground", false)
             logoBackgroundColor = data.optString("logoBackgroundColor", "FFFFFF")
             logoSimilarity = data.optDouble("logoSimilarity", 0.18).toFloat()
@@ -344,6 +356,10 @@ fun MusaStudioV2App() {
             .put("logoSimilarity", logoSimilarity)
             .put("logoBlend", logoBlend)
             .put("splitPoints", splitPoints.joinToString(","))
+            .put("tool", tool)
+            .put("selectedPreset", selectedPreset.title)
+            .put("customHeight", customHeight)
+            .put("customCrf", customCrf)
         val savedNames = (projectNames + projectName).distinct()
         val ok = prefs.edit()
             .putString("project_data_" + projectName, data.toString())
@@ -358,12 +374,14 @@ fun MusaStudioV2App() {
     }
 
     LaunchedEffect(
-        projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, musicUri, musicVolume, overlayVideoUri, overlayScale, overlayOpacity, overlayOffsetX, overlayOffsetY, subtitleText, subtitleSize, subtitleColor,
+        projectName, inEditor, videoUri, subtitleUri, fontUri, logoUri, musicUri, musicVolume, overlayVideoUri, overlayScale, overlayOpacity, overlayOffsetX, overlayOffsetY,
+        subtitleText, subtitleDraft, subtitleSize, subtitleColor, subtitleAlignment, subtitleMarginV, subtitleBackground, subtitleBackgroundOpacity, subtitleOutline, subtitleBold, subtitleItalic, subtitleOffsetX, subtitleOffsetY,
         trimStart, trimEnd, removeStartMs, removeEndMs, aspect, previewZoom, previewOffsetX, previewOffsetY,
         logoScale, logoOpacity, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
         saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
         logoRemoveBackground, logoBackgroundColor, logoSimilarity, logoBlend, splitPoints,
-        fontFamily, showFrameGuides, cropLeft, cropTop, cropWidth, cropHeight, cropApplied, applyFontToAll
+        fontFamily, showFrameGuides, cropLeft, cropTop, cropWidth, cropHeight, cropApplied, applyFontToAll,
+        tool, selectedPreset, customHeight, customCrf
     ) {
         if (inEditor) saveProjectNow()
     }
