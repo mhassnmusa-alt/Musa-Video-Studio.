@@ -440,6 +440,23 @@ fun MusaStudioV2App() {
     }
 
     val cues = remember(subtitleText) { parseStudioSubtitles(subtitleText) }
+    val timelineCues = remember(cues, removeStartMs, removeEndMs) {
+        if (removeEndMs <= removeStartMs) cues else {
+            val cutLength = removeEndMs - removeStartMs
+            buildList {
+                cues.forEach { cue ->
+                    when {
+                        cue.endMs <= removeStartMs -> add(cue)
+                        cue.startMs >= removeEndMs -> add(cue.copy(startMs = cue.startMs - cutLength, endMs = cue.endMs - cutLength))
+                        else -> {
+                            if (cue.startMs < removeStartMs) add(cue.copy(endMs = removeStartMs))
+                            if (cue.endMs > removeEndMs) add(cue.copy(startMs = removeStartMs, endMs = cue.endMs - cutLength))
+                        }
+                    }
+                }
+            }
+        }
+    }
     val activeCue = cues.lastOrNull { positionMs in it.startMs..it.endMs }
     val logoBitmap = remember(logoUri, logoRemoveBackground, logoBackgroundColor, logoSimilarity, logoBlend) {
         logoUri?.let { uri -> runCatching {
@@ -499,7 +516,7 @@ fun MusaStudioV2App() {
                         }
                     }
                 }
-                item { Text("الإصدار 0.3 • محرر فيديو قيد التطوير", color = Color.Gray, fontSize = 11.sp) }
+                item { Text("الإصدار 0.5.0 • محرر فيديو قيد التطوير", color = Color.Gray, fontSize = 11.sp) }
             }
         }
     } else {
@@ -710,11 +727,11 @@ fun MusaStudioV2App() {
                             }
                         }
                         Text("الترجمة — اضغط على أي مقطع للانتقال إلى توقيته", color = Color(0xFF9AAEFF), fontSize = 10.sp)
-                        if (durationMs > 0L && cues.isNotEmpty()) {
+                        if (durationMs > 0L && timelineCues.isNotEmpty()) {
                             val timelineWidth = ((durationMs / 1000f) * 58f).coerceAtLeast(58f)
                             Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                                 Box(Modifier.width(timelineWidth.dp).height(42.dp).background(Color(0xFF101827), RoundedCornerShape(5.dp))) {
-                                    cues.forEach { cue ->
+                                    timelineCues.forEach { cue ->
                                         val left = (cue.startMs / 1000f * 58f).coerceIn(0f, timelineWidth)
                                         val cueWidth = ((cue.endMs - cue.startMs).coerceAtLeast(300L) / 1000f * 58f).coerceAtLeast(18f)
                                         Box(
@@ -1257,7 +1274,7 @@ fun MusaStudioV2App() {
         AlertDialog(
             onDismissRequest = { showSettings = false },
             title = { Text("إعدادات البرنامج") },
-            text = { Text("video M\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.3 — بناء تجريبي") },
+            text = { Text("video M\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.5.0 — بناء تجريبي") },
             confirmButton = { TextButton(onClick = { showSettings = false }) { Text("تم") } }
         )
     }
