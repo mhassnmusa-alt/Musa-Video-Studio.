@@ -219,9 +219,11 @@ fun MusaStudioV2App() {
             val data = JSONObject(raw)
             videoUri = readSavedUri(data, "videoUri")
             videoUri?.let { uri ->
-                exoPlayer.setMediaItem(MediaItem.fromUri(uri))
-                exoPlayer.prepare()
-                exoPlayer.pause()
+                runCatching {
+                    exoPlayer.setMediaItem(MediaItem.fromUri(uri))
+                    exoPlayer.prepare()
+                    exoPlayer.pause()
+                }.onFailure { status = "تمت استعادة إعدادات المشروع، لكن تعذر فتح ملف الفيديو: " + it.message }
             }
             subtitleUri = readSavedUri(data, "subtitleUri")
             fontUri = readSavedUri(data, "fontUri")
@@ -535,7 +537,7 @@ fun MusaStudioV2App() {
                         }
                     }
                 }
-                item { Text("الإصدار 0.5.0 • محرر فيديو قيد التطوير", color = Color.Gray, fontSize = 11.sp) }
+                item { Text("الإصدار 0.7.0 • محرر فيديو", color = Color.Gray, fontSize = 11.sp) }
             }
         }
     } else {
@@ -1195,10 +1197,10 @@ fun MusaStudioV2App() {
                         OutlinedTextField(customHeight, { customHeight = it.filter(Char::isDigit) }, label = { Text("الدقة الرأسية") }, singleLine = true)
                         OutlinedTextField(customCrf, { customCrf = it.filter(Char::isDigit) }, label = { Text("CRF") }, singleLine = true)
                     }
-                    Text("الترميز المطلوب: libaom-av1 • ترميز سريع • AAC 48k", fontSize = 10.sp, color = Color.LightGray)
+                    Text("الترميز: AV1 (SVT-AV1 إن توفر، وإلا libaom) • الصوت AAC", fontSize = 10.sp, color = Color.LightGray)
                     Text("التقدم: ${(exportProgress * 100).toInt()}%", fontSize = 11.sp)
                     LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth())
-                    Text("يستخدم التطبيق مكتبة FFmpeg المضمّنة. لن يبدأ التصدير إلا إذا تأكد من وجود libaom-av1 فعلياً.", fontSize = 10.sp, color = Color(0xFFFFCC80))
+                    Text(status, fontSize = 11.sp, color = if (status.contains("فشل") || status.contains("تعذر") || status.contains("لم أجد")) Color(0xFFFF8A80) else Color(0xFFB0BEC5))
                 }
             },
             confirmButton = {
@@ -1215,6 +1217,7 @@ fun MusaStudioV2App() {
                             "أدخل لون خلفية صحيحاً بصيغة HEX من 6 خانات." else "تحقق من اختيار الفيديو والدقة (144–4320) و CRF (0–63)."
                     } else {
                         val profile = FfmpegExportEngine.Profile(localPreset.title, localPreset.height, localPreset.crf, localPreset.parallel)
+                        saveProjectNow()
                         status = "يتم الآن فحص محرك AV1 وتجهيز التصدير..."
                         exportBusy = true
                         exportProgress = 0f
@@ -1303,7 +1306,7 @@ fun MusaStudioV2App() {
         AlertDialog(
             onDismissRequest = { showSettings = false },
             title = { Text("إعدادات البرنامج") },
-            text = { Text("video M\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.5.0 — بناء تجريبي") },
+            text = { Text("video M\nالمطور: موسى حسن موسى سليمان\nواجهة عربية • سمة ليلية\nالإصدار 0.7.0") },
             confirmButton = { TextButton(onClick = { showSettings = false }) { Text("تم") } }
         )
     }
