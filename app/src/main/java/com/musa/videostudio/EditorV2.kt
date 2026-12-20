@@ -343,7 +343,8 @@ fun MusaStudioV2App() {
         trimStart, trimEnd, aspect, previewZoom, previewOffsetX, previewOffsetY,
         logoScale, logoOpacity, logoOffsetX, logoOffsetY, audioVolume, brightness, contrast,
         saturation, blur, sharpen, sepia, playbackSpeed, fadeInMs, fadeOutMs,
-        logoRemoveBackground, logoBackgroundColor, logoSimilarity, logoBlend, splitPoints
+        logoRemoveBackground, logoBackgroundColor, logoSimilarity, logoBlend, splitPoints,
+        fontFamily, showFrameGuides, cropLeft, cropTop, cropWidth, cropHeight, applyFontToAll
     ) {
         if (inEditor) saveProjectNow()
     }
