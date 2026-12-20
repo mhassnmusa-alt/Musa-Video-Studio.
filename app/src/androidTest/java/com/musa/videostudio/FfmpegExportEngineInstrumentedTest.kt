@@ -28,7 +28,7 @@ class FfmpegExportEngineInstrumentedTest {
                 "-f lavfi -i sine=frequency=1000:sample_rate=48000 -t 6 " +
                 "-c:v mpeg4 -q:v 5 -c:a aac -b:a 64k ${input.absolutePath}"
         )
-        assertTrue("Could not create test video: ${generated.output}", ReturnCode.isSuccess(generated.returnCode))
+        assertTrue("Could not create test video: ${generated.getOutput()}", ReturnCode.isSuccess(generated.getReturnCode()))
         assertTrue("Test input file is missing", input.exists() && input.length() > 0L)
 
         val engine = FfmpegExportEngine(context)
@@ -55,8 +55,8 @@ class FfmpegExportEngineInstrumentedTest {
                 val probe = FFprobeKit.execute(
                     "-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${output.absolutePath}"
                 )
-                assertTrue("ffprobe failed: ${probe.output}", ReturnCode.isSuccess(probe.returnCode))
-                assertEquals("av1", probe.output.trim().lowercase())
+                assertTrue("ffprobe failed: ${probe.getOutput()}", ReturnCode.isSuccess(probe.getReturnCode()))
+                assertEquals("av1", probe.getOutput().trim().lowercase())
                 outputs.add(output)
             }
         } finally {
