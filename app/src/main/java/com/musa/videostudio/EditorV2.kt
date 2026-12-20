@@ -633,6 +633,12 @@ fun MusaStudioV2App() {
                                 }
                             }
                         } else Text("سيظهر شريط لقطات الفيديو هنا بعد تحميله", color = Color.Gray, fontSize = 10.sp)
+                        if (durationMs > 0L) {
+                            Text("بداية المقطع: ${formatStudioTime(trimStart)}", fontSize = 10.sp, color = Color(0xFF9AAEFF))
+                            Slider(value = trimStart.toFloat().coerceIn(0f, durationMs.toFloat()), onValueChange = { trimStart = it.toLong().coerceAtMost((trimEnd.takeIf { end -> end > 0L } ?: durationMs).coerceAtLeast(0L)) }, valueRange = 0f..durationMs.toFloat())
+                            Text("نهاية المقطع: ${formatStudioTime(if (trimEnd > 0L) trimEnd else durationMs)}", fontSize = 10.sp, color = Color(0xFF9AAEFF))
+                            Slider(value = (trimEnd.takeIf { it > 0L } ?: durationMs).toFloat().coerceIn(0f, durationMs.toFloat()), onValueChange = { trimEnd = it.toLong().coerceAtLeast(trimStart) }, valueRange = 0f..durationMs.toFloat())
+                        }
                         if (splitPoints.isNotEmpty()) Text("علامات التقسيم: " + splitPoints.joinToString { formatStudioTime(it) }, fontSize = 10.sp, color = Color(0xFF9AAEFF))
                     }
                 }
