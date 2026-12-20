@@ -385,10 +385,14 @@ class FfmpegExportEngine(private val context: Context) {
                         ":flags=lanczos -c:v libaom-av1 -cpu-used 8 -row-mt 1 -crf " + crf +
                         " -b:v 0 -c:a aac -b:a 48k -movflags +faststart " + quote(output.path)
                     FFmpegKit.executeAsync(command, { session ->
-                        val ok = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0L
+                        val commandOk = ReturnCode.isSuccess(session.returnCode) && output.exists() && output.length() > 0L
+                        val codec = if (commandOk) FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}").output.orEmpty().trim() else ""
+                        val ok = commandOk && codec.equals("av1", ignoreCase = true)
                         if (!ok) {
-                            input.delete(); running.set(false)
-                            complete(Result(false, created.lastOrNull(), "فشل تصدير المقطع " + (index + 1) + ": " + (session.failStackTrace ?: session.output.orEmpty().takeLast(900))))
+                            output.delete()
+                            input.delete(); created.forEach { it.delete() }; running.set(false)
+                            val reason = if (!commandOk) (session.failStackTrace ?: session.output.orEmpty().takeLast(900)) else "فحص الملف أعاد الترميز: " + codec
+                            complete(Result(false, created.lastOrNull(), "فشل التحقق من AV1 للمقطع " + (index + 1) + ": " + reason))
                         } else {
                             created.add(output)
                             publishToMovies(output)
