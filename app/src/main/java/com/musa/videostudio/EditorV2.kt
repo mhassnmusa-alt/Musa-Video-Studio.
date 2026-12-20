@@ -1197,7 +1197,7 @@ fun MusaStudioV2App() {
                         OutlinedTextField(customHeight, { customHeight = it.filter(Char::isDigit) }, label = { Text("الدقة الرأسية") }, singleLine = true)
                         OutlinedTextField(customCrf, { customCrf = it.filter(Char::isDigit) }, label = { Text("CRF") }, singleLine = true)
                     }
-                    Text("الترميز: AV1 (SVT-AV1 إن توفر، وإلا libaom) • الصوت AAC", fontSize = 10.sp, color = Color.LightGray)
+                    Text("الترميز: SVT-AV1 • preset 6 • الصوت AAC 48k", fontSize = 10.sp, color = Color.LightGray)
                     Text("التقدم: ${(exportProgress * 100).toInt()}%", fontSize = 11.sp)
                     LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth())
                     Text(status, fontSize = 11.sp, color = if (status.contains("فشل") || status.contains("تعذر") || status.contains("لم أجد")) Color(0xFFFF8A80) else Color(0xFFB0BEC5))
@@ -1218,7 +1218,7 @@ fun MusaStudioV2App() {
                     } else {
                         val profile = FfmpegExportEngine.Profile(localPreset.title, localPreset.height, localPreset.crf, localPreset.parallel)
                         saveProjectNow()
-                        status = "يتم الآن فحص محرك AV1 وتجهيز التصدير..."
+                        status = "يتم الآن فحص محرك SVT-AV1 وتجهيز التصدير..."
                         exportBusy = true
                         exportProgress = 0f
                         ffmpegEngine.exportAv1(
