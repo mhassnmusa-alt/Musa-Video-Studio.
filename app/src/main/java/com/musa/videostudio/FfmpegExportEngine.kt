@@ -430,10 +430,20 @@ class FfmpegExportEngine(private val context: Context) {
                     val list = File(output.parentFile, output.nameWithoutExtension + "_concat.txt")
                     list.writeText(partFiles.joinToString("\n") { "file '${it.absolutePath.replace("'", "'\\''")}'" })
                     FFmpegKit.executeAsync("-y -f concat -safe 0 -i ${quote(list.path)} -c copy -movflags +faststart ${quote(output.path)}", { merged ->
-                        val ok = ReturnCode.isSuccess(merged.returnCode) && output.exists() && output.length() > 0
-                        if (ok) publishToMovies(output)
+                        val mergedOk = ReturnCode.isSuccess(merged.returnCode) && output.exists() && output.length() > 0
+                        val codecProbe = if (mergedOk) FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}") else null
+                        val verifiedAv1 = codecProbe?.output.orEmpty().trim().equals("av1", ignoreCase = true)
+                        val ok = mergedOk && verifiedAv1
+                        val published = if (ok) publishToMovies(output) else false
                         partFiles.forEach { it.delete() }; list.delete(); input.delete(); running.set(false)
-                        complete(Result(ok, if (ok) output else null, if (ok) "اكتمل الضغط المتوازي ودمج المقاطع" else "فشل دمج المقاطع: ${merged.failStackTrace ?: merged.output.orEmpty().takeLast(1000)}"))
+                        if (!ok) output.delete()
+                        val resultMessage = when {
+                            !mergedOk -> "فشل دمج المقاطع: ${merged.failStackTrace ?: merged.output.orEmpty().takeLast(1000)}"
+                            !verifiedAv1 -> "لم يؤكد فحص الملف النهائي أنه AV1؛ تم رفض الملف."
+                            published -> "اكتمل الضغط المتوازي بترميز AV1 وتم التحقق منه وحُفظ في Movies/MusaVideoStudio."
+                            else -> "اكتمل الضغط المتوازي بترميز AV1 وتم التحقق منه داخل مساحة التطبيق."
+                        }
+                        complete(Result(ok, if (ok) output else null, resultMessage))
                     }, { }, { })
                 }
             }, { }, { stats: Statistics ->
