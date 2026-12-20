@@ -1157,9 +1157,12 @@ fun MusaStudioV2App() {
             onDismissRequest = { showExport = false },
             title = { Text("تصدير AV1") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 440.dp)) {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        items(studioPresets) { p ->
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        studioPresets.forEach { p ->
                             FilterChip(
                                 selected = localPreset == p,
                                 onClick = { localPreset = p },
