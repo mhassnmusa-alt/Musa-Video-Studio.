@@ -459,48 +459,65 @@ class FfmpegExportEngine(private val context: Context) {
                             progress: (Float) -> Unit, complete: (Result) -> Unit) {
         if (parts !in 2..3) throw IllegalArgumentException("عدد الأجزاء المدعوم 2 أو 3.")
         val partFiles = (0 until parts).map { File(output.parentFile, output.nameWithoutExtension + "_part$it.mp4") }
-        val progressValues = FloatArray(parts)
-        val finished = AtomicInteger(0)
-        val failed = AtomicBoolean(false)
         val segmentDuration = duration / parts
-        for (i in 0 until parts) {
-            val start = segmentDuration * i
-            val length = if (i == parts - 1) duration - start else segmentDuration
-            val codec = "-c:v libaom-av1 -cpu-used 8 -row-mt 1 -threads 2 -crf $crf -b:v 0"
-            val cmd = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos $codec -c:a aac -b:a 48k -avoid_negative_ts make_zero ${quote(partFiles[i].path)}"
-            FFmpegKit.executeAsync(cmd, { session ->
-                if (!ReturnCode.isSuccess(session.returnCode) || !partFiles[i].exists() || partFiles[i].length() == 0L) failed.set(true)
-                progressValues[i] = 1f
-                if (finished.incrementAndGet() == parts) {
-                    if (failed.get()) {
-                        partFiles.forEach { it.delete() }; input.delete(); running.set(false)
-                        complete(Result(false, null, "فشل ضغط أحد الأجزاء؛ لم يتم دمج ملف ناقص.")); return@executeAsync
-                    }
-                    progress(0.97f)
-                    val list = File(output.parentFile, output.nameWithoutExtension + "_concat.txt")
-                    list.writeText(partFiles.joinToString("\n") { "file '${it.absolutePath.replace("'", "'\\''")}'" })
-                    FFmpegKit.executeAsync("-y -f concat -safe 0 -i ${quote(list.path)} -c copy -movflags +faststart ${quote(output.path)}", { merged ->
-                        val mergedOk = ReturnCode.isSuccess(merged.returnCode) && output.exists() && output.length() > 0
-                        val codecProbe = if (mergedOk) FFprobeKit.execute("-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}") else null
-                        val verifiedAv1 = codecProbe?.output.orEmpty().trim().equals("av1", ignoreCase = true)
-                        val ok = mergedOk && verifiedAv1
+        fun fail(message: String) {
+            partFiles.forEach { it.delete() }
+            input.delete()
+            output.delete()
+            running.set(false)
+            complete(Result(false, null, message))
+        }
+        fun encode(index: Int) {
+            if (index >= parts) {
+                progress(0.96f)
+                val list = File(output.parentFile, output.nameWithoutExtension + "_concat.txt")
+                list.writeText(partFiles.joinToString("\n") { "file '" + it.absolutePath.replace("'", "'\\''") + "'" })
+                FFmpegKit.executeAsync(
+                    "-y -f concat -safe 0 -i ${quote(list.path)} -c copy -movflags +faststart ${quote(output.path)}",
+                    { merged ->
+                        val mergedOk = ReturnCode.isSuccess(merged.returnCode) && output.exists() && output.length() > 0L
+                        val codec = if (mergedOk) FFprobeKit.execute(
+                            "-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(output.path)}"
+                        ).output.orEmpty().trim() else ""
+                        val ok = mergedOk && codec.equals("av1", true)
                         val published = if (ok) publishToMovies(output) else false
-                        partFiles.forEach { it.delete() }; list.delete(); input.delete(); running.set(false)
+                        partFiles.forEach { it.delete() }
+                        list.delete()
+                        input.delete()
+                        running.set(false)
                         if (!ok) output.delete()
-                        val resultMessage = when {
-                            !mergedOk -> "فشل دمج المقاطع: ${merged.failStackTrace ?: merged.output.orEmpty().takeLast(1000)}"
-                            !verifiedAv1 -> "لم يؤكد فحص الملف النهائي أنه AV1؛ تم رفض الملف."
-                            published -> "اكتمل الضغط المتوازي بترميز AV1 وتم التحقق منه وحُفظ في Movies/MusaVideoStudio."
-                            else -> "اكتمل الضغط المتوازي بترميز AV1 وتم التحقق منه داخل مساحة التطبيق."
+                        val message = when {
+                            !mergedOk -> "فشل دمج المقاطع: ${merged.failStackTrace ?: merged.output.orEmpty().takeLast(1200)}"
+                            !ok -> "فشل التحقق من ترميز AV1 للملف المدمج: " + codec
+                            published -> "اكتمل ضغط AV1 على أجزاء متتابعة وتم التحقق من الملف النهائي وحفظه في Movies/MusaVideoStudio."
+                            else -> "اكتمل ضغط AV1 على أجزاء متتابعة وتم التحقق منه داخل مساحة التطبيق."
                         }
-                        complete(Result(ok, if (ok) output else null, resultMessage))
+                        complete(Result(ok, if (ok) output else null, message))
                     }, { }, { })
+                return
+            }
+            val start = segmentDuration * index
+            val length = if (index == parts - 1) duration - start else segmentDuration
+            val codecArgs = "-c:v libaom-av1 -cpu-used 8 -row-mt 1 -threads 2 -crf $crf -b:v 0"
+            val command = "-y -ss $start -i ${quote(input.path)} -t $length -vf scale=-2:$height:flags=lanczos $codecArgs -c:a aac -b:a 48k -avoid_negative_ts make_zero ${quote(partFiles[index].path)}"
+            FFmpegKit.executeAsync(command, { session ->
+                val commandOk = ReturnCode.isSuccess(session.returnCode) && partFiles[index].exists() && partFiles[index].length() > 0L
+                val codec = if (commandOk) FFprobeKit.execute(
+                    "-v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ${quote(partFiles[index].path)}"
+                ).output.orEmpty().trim() else ""
+                if (!commandOk || !codec.equals("av1", true)) {
+                    val reason = if (!commandOk) session.failStackTrace ?: session.output.orEmpty().takeLast(1200) else "codec=" + codec
+                    fail("فشل ضغط الجزء ${index + 1} والتحقق منه: " + reason)
+                } else {
+                    progress(((index + 1).toFloat() / parts) * 0.9f)
+                    encode(index + 1)
                 }
             }, { }, { stats: Statistics ->
-                progressValues[i] = (stats.time.toFloat() / (segmentDuration.toFloat() * 1000f)).coerceIn(0f, 0.99f)
-                progress(progressValues.average().toFloat() * 0.95f)
+                val segmentProgress = (stats.time.toFloat() / (segmentDuration.toFloat() * 1000f)).coerceIn(0f, 0.99f)
+                progress(((index + segmentProgress) / parts.toFloat()) * 0.9f)
             })
         }
+        encode(0)
     }
 
     private fun makeKeyedLogoPng(source: File, hex: String, similarity: Float, blend: Float): File {
