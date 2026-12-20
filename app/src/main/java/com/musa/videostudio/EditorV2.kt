@@ -1048,7 +1048,7 @@ private fun makeColorKeyPreview(source: android.graphics.Bitmap, hex: String, si
     val tb = android.graphics.Color.blue(target).toFloat()
     val threshold = similarity.coerceIn(0f, 1f) * 441f
     val feather = (blend.coerceIn(0f, 1f) * 120f).coerceAtLeast(1f)
-    val bitmap = source.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+    val bitmap = source.copy(android.graphics.Bitmap.Config.ARGB_8888, true) ?: return source
     val pixels = IntArray(bitmap.width * bitmap.height)
     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     for (i in pixels.indices) {
